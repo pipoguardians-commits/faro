@@ -8,6 +8,7 @@ Tu copiloto financiero local, con estilo minimalista y amigable (inspiración Re
 npm run dev       # desarrollo en http://localhost:5173
 npm run build     # typecheck + build de producción en dist/
 npm run preview   # sirve dist/ (con service worker y modo offline)
+npm run deploy    # prepara un PR de publicación (ver «Publicar»)
 ```
 
 ## Cómo funciona
@@ -24,10 +25,22 @@ npm run preview   # sirve dist/ (con service worker y modo offline)
 
 ## App publicada
 
-**https://pipoguardians-commits.github.io/faro/** (GitHub Pages, rama `gh-pages` del repo `pipoguardians-commits/faro` — solo el build compilado; el código fuente y los datos nunca salen de aquí).
+**https://pipoguardians-commits.github.io/faro/** (GitHub Pages, rama `gh-pages`, que solo contiene la compilación). El código fuente está en `develop` y es público; tus datos financieros nunca salen de tu dispositivo, y las copias exportadas (`faro-copia-*.json`) no deben subirse al repositorio.
 
 - **Instalar en el celular**: abre la URL en Chrome (Android) → menú ⋮ → «Instalar app» / «Añadir a pantalla de inicio». En iPhone: Safari → Compartir → «Añadir a pantalla de inicio».
-- **Publicar una versión nueva**: `npm run deploy` (desde esta carpeta). Compila y hace push a `gh-pages`; la app instalada se actualiza sola al abrirla — sin APKs. Sube `version` en `package.json` para verlo reflejado en Ajustes → Acerca.
+
+## Publicar
+
+Nadie escribe directamente en `gh-pages` ni usa `push --force`.
+
+1. Integra los cambios en `develop` mediante un PR con la CI en verde. Sube `version` en `package.json` para verlo en Ajustes → Acerca.
+2. Ejecuta `npm run deploy`. Compila `origin/develop` en una carpeta temporal limpia (los cambios locales no cuentan) y sube una rama `publicar/v…` que parte de `gh-pages`.
+3. Abre el PR a `gh-pages` con el enlace que muestra. La CI recompila el commit indicado en `version.json`, comprueba que la publicación es idéntica y prueba la app en Chromium.
+4. Al integrarlo, Pages publica en 1-2 minutos y la app instalada se actualiza al abrirla. `/faro/version.json` indica qué commit está publicado.
+
+No abras un PR directo de `develop` a `gh-pages`: subiría la fuente en lugar de la app, y la CI lo rechaza.
+
+**Revertir:** usa «Revert» en el PR de publicación e integra el PR que crea; `gh-pages` vuelve a los archivos anteriores. También puedes publicar un commit anterior de `develop` posterior a este sistema con `npm run deploy -- <SHA>`. Los datos guardados en el dispositivo no se tocan en ningún caso.
 
 ## Estructura
 

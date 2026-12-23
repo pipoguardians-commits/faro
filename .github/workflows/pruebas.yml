@@ -30,8 +30,35 @@ jobs:
         with:
           node-version: 22
 
-      # El repositorio no tiene package.json (se publica tal cual en Pages),
-      # así que la versión de Playwright se fija aquí.
+      # develop contiene la fuente: se compila y se prueba dist/.
+      - name: Compilar
+        if: github.base_ref != 'gh-pages'
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      # gh-pages contiene la compilación: se comprueba que sale, sin retoques,
+      # de un commit de develop.
+      - name: Comparar la publicación con su fuente
+        if: github.base_ref == 'gh-pages'
+        run: |
+          if [ -e package.json ] || [ -e src ]; then
+            echo "::error::A gh-pages solo va la compilación. Usa: npm run deploy"
+            exit 1
+          fi
+          commit=$(node -p "require('./version.json').commit")
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
+          fuente="$RUNNER_TEMP/fuente"
+          git clone --quiet --branch develop "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$fuente"
+          git -C "$fuente" merge-base --is-ancestor "$commit" origin/develop
+          git -C "$fuente" checkout --quiet "$commit"
+          (cd "$fuente" && npm ci --no-audit --no-fund && npm run build)
+          diff -r --exclude=.git --exclude=.nojekyll --exclude=version.json \
+            --exclude=.github --exclude=tests "$fuente/dist" .
+          diff "$fuente/.github/workflows/pruebas.yml" .github/workflows/pruebas.yml
+          diff -r --exclude=deploy.test.cjs "$fuente/tests" tests
+
+      # Playwright solo se usa en las pruebas; su versión se fija aquí.
       - name: Instalar Playwright y Chromium
         run: |
           npm install --no-save --no-package-lock --ignore-scripts playwright@1.63.0

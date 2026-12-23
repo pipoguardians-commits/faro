@@ -1,8 +1,8 @@
 /*
  * Pruebas de arranque sin conexión de Faro en Chromium real, sin datos personales.
- * Uso:  node --test tests/offline.test.cjs   (requiere Playwright con Chromium)
+ * Uso:  npm run build && node --test tests/offline.test.cjs   (requiere Playwright con Chromium)
  *
- * El servidor local publica el repo bajo /faro/, como GitHub Pages, y "sin conexión"
+ * El servidor local publica dist/ (o, en la rama publicada, la raíz) bajo /faro/, como GitHub Pages, y "sin conexión"
  * significa que deja de aceptar conexiones. Responde con max-age=0 para reproducir
  * lo que pasa una vez vencida la caché HTTP de 10 minutos de Pages.
  */
@@ -13,7 +13,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require('playwright');
 
-const ROOT = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '..');
+const ROOT = fs.existsSync(path.join(REPO, 'package.json')) ? path.join(REPO, 'dist') : REPO;
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',

@@ -1,0 +1,3 @@
+# LF en todos los equipos: así la compilación es idéntica en Windows y en CI.
+* text=auto eol=lf
+*.png binary

@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.deploy/
+*.log
+
+# El repositorio es público: nunca subir secretos ni copias de seguridad de Faro.
+.env*
+faro-*.json
+copia*.json

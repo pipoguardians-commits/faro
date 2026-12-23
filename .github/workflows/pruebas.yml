@@ -53,10 +53,17 @@ jobs:
           git -C "$fuente" merge-base --is-ancestor "$commit" origin/develop
           git -C "$fuente" checkout --quiet "$commit"
           (cd "$fuente" && npm ci --no-audit --no-fund && npm run build)
-          diff -r --exclude=.git --exclude=.nojekyll --exclude=version.json \
-            --exclude=.github --exclude=tests "$fuente/dist" .
-          diff "$fuente/.github/workflows/pruebas.yml" .github/workflows/pruebas.yml
-          diff -r --exclude=deploy.test.cjs "$fuente/tests" tests
+          # Se monta la publicación esperada completa, como en scripts/deploy.mjs,
+          # y se compara entera: cualquier archivo de más, de menos o distinto falla.
+          esperado="$RUNNER_TEMP/esperado"
+          cp -r "$fuente/dist" "$esperado"
+          mkdir -p "$esperado/.github/workflows" "$esperado/tests"
+          cp "$fuente/.github/workflows/pruebas.yml" "$esperado/.github/workflows/"
+          cp "$fuente/tests/offline.test.cjs" "$esperado/tests/"
+          touch "$esperado/.nojekyll"
+          version=$(node -p "require('$fuente/package.json').version")
+          printf '{\n  "version": "%s",\n  "commit": "%s"\n}\n' "$version" "$commit" > "$esperado/version.json"
+          diff -r --no-dereference --exclude=.git "$esperado" .
 
       # Playwright solo se usa en las pruebas; su versión se fija aquí.
       - name: Instalar Playwright y Chromium

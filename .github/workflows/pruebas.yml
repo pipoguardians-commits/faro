@@ -1,0 +1,43 @@
+name: Pruebas
+
+on:
+  pull_request:
+    branches: [develop, gh-pages]
+  push:
+    branches: [develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pruebas-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  navegador:
+    name: Pruebas en Chromium
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # El commit exacto del PR, no la fusión temporal que crea GitHub:
+          # así el resultado corresponde al SHA que se revisa.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      # El repositorio no tiene package.json (se publica tal cual en Pages),
+      # así que la versión de Playwright se fija aquí.
+      - name: Instalar Playwright y Chromium
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts playwright@1.63.0
+          npx --no-install playwright install --with-deps --only-shell chromium
+
+      - name: Ejecutar pruebas
+        run: |
+          git rev-parse HEAD
+          node --test --test-reporter=spec tests/*.test.cjs

@@ -1,7 +1,8 @@
-import { useState } from 'react';
-import { useLiveQuery } from 'dexie-react-hooks';
+import { Fragment, useState } from 'react';
 import { db, seedDemoData } from '../db';
+import type { Tab } from '../App';
 import type { PanelItem, TxType } from '../types';
+import { useData } from '../lib/data';
 import { daysInMonth, elapsedDays, lastMonths, monthKey } from '../lib/dates';
 import { fmt, fmtPct } from '../lib/money';
 import { fxFromSettings, toBase } from '../lib/fx';
@@ -11,20 +12,29 @@ import {
 } from '../lib/finance';
 import { upcoming } from '../lib/recurrents';
 import { severityRank } from '../advisor/rules';
-import { CategoryBars, MonthlyBars } from './charts';
-import { Empty, MonthNav } from './ui';
+import { CategoryBars, MonthlyBars, Progress } from './charts';
+import { SeverityIcon } from './Asesor';
+import { Icon, type IconName } from './icons';
+import { Empty, MonthNav, TYPE_LABELS } from './ui';
 import { MetasCard } from './Metas';
 
 const MODULES: { id: string; label: string }[] = [
   { id: 'hero', label: 'Saldo y acciones rápidas' },
   { id: 'tiles', label: 'Resumen del mes' },
   { id: 'ritmo', label: 'Ritmo del mes' },
-  { id: 'asesor', label: 'Tu asesor dice…' },
+  { id: 'asesor', label: 'Tu asesor dice' },
   { id: 'metas', label: 'Metas de ahorro' },
   { id: 'proximos', label: 'Próximos cargos' },
   { id: 'grafica', label: 'Ingresos y gastos' },
   { id: 'categorias', label: '¿En qué se va el dinero?' },
   { id: 'cuentas', label: 'Tus cuentas' },
+];
+
+const QUICK: { type: TxType; icon: IconName }[] = [
+  { type: 'gasto', icon: 'gasto' },
+  { type: 'ingreso', icon: 'ingreso' },
+  { type: 'transferencia', icon: 'mover' },
+  { type: 'inversion', icon: 'invertir' },
 ];
 
 const ACC_TYPE_LABEL: Record<string, string> = {
@@ -41,18 +51,11 @@ function resolveLayout(stored?: PanelItem[]): PanelItem[] {
 export function Dashboard({ month, setMonth, goTo, openTx, openDomis }: {
   month: string;
   setMonth: (m: string) => void;
-  goTo: (tab: string) => void;
+  goTo: (tab: Tab) => void;
   openTx: (type: TxType) => void;
   openDomis: () => void;
 }) {
-  const settings = useLiveQuery(() => db.settings.get('app'), []);
-  const accounts = useLiveQuery(() => db.accounts.toArray(), []) ?? [];
-  const txs = useLiveQuery(() => db.transactions.toArray(), []) ?? [];
-  const budgets = useLiveQuery(() => db.budgets.toArray(), []) ?? [];
-  const assets = useLiveQuery(() => db.assets.toArray(), []) ?? [];
-  const categories = useLiveQuery(() => db.categories.toArray(), []) ?? [];
-  const insights = useLiveQuery(() => db.insights.toArray(), []) ?? [];
-  const recurrents = useLiveQuery(() => db.recurrents.toArray(), []) ?? [];
+  const { settings, accounts, txs, budgets, assets, categories, insights, recurrents } = useData();
   const [editing, setEditing] = useState(false);
 
   const fx = fxFromSettings(settings);
@@ -82,7 +85,7 @@ export function Dashboard({ month, setMonth, goTo, openTx, openDomis }: {
   };
 
   const hour = new Date().getHours();
-  const saludo = hour < 12 ? '¡Buenos días! ☀️' : hour < 20 ? '¡Buenas tardes! 👋' : '¡Buenas noches! 🌙';
+  const saludo = hour < 12 ? 'Buenos días' : hour < 20 ? 'Buenas tardes' : 'Buenas noches';
 
   const catById = new Map(categories.map((c) => [c.id, c]));
   const spent = spentByCategory(txs, month, accounts, fx);
@@ -122,81 +125,88 @@ export function Dashboard({ month, setMonth, goTo, openTx, openDomis }: {
     switch (id) {
       case 'hero':
         return (
-          <div className="hero">
-            <div className="hola">{saludo}</div>
-            <div className="big-balance">{fmt(patrimonio, { compact: true })}</div>
-            <div className="sub">
+          <section className="hero">
+            <p className="hola">{saludo}. Tu patrimonio es</p>
+            <p className="big-balance">{fmt(patrimonio, { compact: true })}</p>
+            <p className="sub">
               {fmt(net, { compact: true })} en cuentas · {fmt(portfolio, { compact: true })} en inversiones
-            </div>
+            </p>
             <div className="quick-row">
-              <button className="quick" onClick={() => openTx('gasto')}><span className="qi">💸</span>Gasto</button>
-              <button className="quick" onClick={() => openTx('ingreso')}><span className="qi">💰</span>Ingreso</button>
-              <button className="quick" onClick={() => openTx('transferencia')}><span className="qi">🔁</span>Mover</button>
-              <button className="quick" onClick={() => openTx('inversion')}><span className="qi">📈</span>Invertir</button>
+              {QUICK.map((q) => (
+                <button key={q.type} className="quick" onClick={() => openTx(q.type)}>
+                  <span className="qi"><Icon name={q.icon} /></span>{TYPE_LABELS[q.type]}
+                </button>
+              ))}
             </div>
-          </div>
+          </section>
         );
       case 'tiles':
+        if (txs.length === 0) return null;
         return (
           <div className="tiles">
             <div className="tile">
               <div className="label">Gastos del mes</div>
               <div className="value">{fmt(totals.expenses, { compact: true })}</div>
-              <div className="delta">{plan > 0 ? `plan: ${fmt(plan, { compact: true })}` : 'sin plan definido'}</div>
+              <div className="delta">{plan > 0 ? `de ${fmt(plan, { compact: true })} del plan` : 'sin plan definido'}</div>
             </div>
             <div className="tile">
               <div className="label">Ahorro e inversión</div>
               <div className="value">{fmt(totals.savings, { compact: true })}</div>
               <div className="delta">{goal > 0 ? `meta: ${fmt(goal, { compact: true })}` : 'sin meta'}</div>
             </div>
-            <div className="tile" style={{ gridColumn: '1 / -1' }}>
-              <div className="label">Cartera de inversión</div>
-              <div className="value">{fmt(portfolio, { compact: true })}</div>
-              {investedBase > 0 ? (
-                <div className={`delta ${perf >= 0 ? 'up' : 'down'}`}>
-                  {fmt(perf, { sign: true, compact: true })} ({fmtPct(investedBase > 0 ? perf / investedBase : 0, 1)}) frente a lo aportado
-                </div>
-              ) : (
-                <div className="delta">sin aportaciones aún</div>
-              )}
-            </div>
+            {(portfolio > 0 || investedBase > 0) && (
+              <button className="tile wide" onClick={() => goTo('invertir')}>
+                <span className="label">Cartera de inversión</span>
+                <span className="value">{fmt(portfolio, { compact: true })}</span>
+                {investedBase > 0 ? (
+                  <span className={`delta ${perf >= 0 ? 'pos' : 'neg'}`}>
+                    {fmt(perf, { sign: true, compact: true })} ({fmtPct(perf / investedBase, 1)}) frente a lo aportado
+                  </span>
+                ) : (
+                  <span className="delta">sin aportaciones aún</span>
+                )}
+              </button>
+            )}
           </div>
         );
       case 'ritmo':
         if (proj === null || plan <= 0) return null;
         return (
-          <div className="card">
+          <section className="card">
             <h2>Ritmo del mes</h2>
-            <p className="subtle" style={{ margin: '0 0 10px' }}>
-              Proyección a fin de mes: <b style={{ color: proj > plan ? 'var(--crit)' : 'var(--good-text)' }}>{fmt(proj)}</b> de un plan de {fmt(plan)}.
+            <p className="subtle">
+              A este paso cerrarás el mes en <b className={proj > plan ? 'neg' : 'pos'}>{fmt(proj, { compact: true })}</b> de un plan de {fmt(plan, { compact: true })}.
             </p>
-            <div className="progress"><i className={proj > plan ? 'over' : ''} style={{ width: `${Math.min(100, (totals.expenses / plan) * 100)}%` }} /></div>
-          </div>
+            <Progress value={totals.expenses} max={plan} label="Gasto del mes frente al plan" />
+          </section>
         );
       case 'asesor':
         if (topInsights.length === 0) return null;
         return (
-          <div className="card">
-            <h2>🧭 Tu asesor dice…</h2>
+          <section className="card">
+            <div className="card-head">
+              <h2>Tu asesor dice</h2>
+              <button className="link" onClick={() => goTo('asesor')}>Ver todo</button>
+            </div>
             {topInsights.map((i) => (
-              <button key={i.key} className={`insight ${i.severity}`} style={{ width: '100%', textAlign: 'left', cursor: 'pointer', font: 'inherit' }} onClick={() => goTo('asesor')}>
-                <div className="head">
-                  <h3>{i.title}</h3>
-                  <span className="sev">{i.severity === 'critico' ? '⛔' : i.severity === 'aviso' ? '⚠️' : 'ℹ️'}</span>
-                </div>
-                <p>{i.body}</p>
+              <button key={i.key} className={`insight ${i.severity}`} onClick={() => goTo('asesor')}>
+                <SeverityIcon severity={i.severity} />
+                <span className="insight-text"><strong>{i.title}</strong><span>{i.body}</span></span>
               </button>
             ))}
-          </div>
+          </section>
         );
       case 'metas':
         return <MetasCard compact />;
       case 'proximos':
         return (
-          <div className="card">
-            <h2>📅 Próximos cargos</h2>
+          <section className="card">
+            <div className="card-head">
+              <h2>Próximos cargos</h2>
+              <button className="link" onClick={openDomis}>Domiciliados</button>
+            </div>
             {nextCharges.length === 0 ? (
-              <Empty icon="🪄" text="No hay cargos programados en los próximos 14 días. Domicilia tus pagos fijos y se registrarán solos." />
+              <Empty text="No hay cargos programados en los próximos 14 días. Domicilia tus pagos fijos y se registrarán solos." />
             ) : nextCharges.map((u) => {
               const acc = accById.get(u.rec.accountId);
               return (
@@ -212,25 +222,24 @@ export function Dashboard({ month, setMonth, goTo, openTx, openDomis }: {
                 </div>
               );
             })}
-            <div className="btn-row" style={{ marginTop: 12 }}>
-              <button className="btn small" onClick={openDomis}>🔁 Gestionar domiciliados</button>
-            </div>
-          </div>
+          </section>
         );
       case 'grafica':
+        if (txs.length === 0) return null;
         return (
           <div className="card">
             <h2>Ingresos y gastos · últimos 6 meses</h2>
-            {txs.length > 0 ? <MonthlyBars data={points} /> : <Empty icon="📊" text="Registra tus primeros movimientos y aquí verás la evolución." />}
+            <MonthlyBars key={month} data={points} />
           </div>
         );
       case 'categorias':
+        if (txs.length === 0) return null;
         return (
           <div className="card">
             <h2>¿En qué se va el dinero?</h2>
             {topCats.length > 0
               ? <CategoryBars items={topCats} />
-              : <Empty icon="🧾" text="Sin gastos este mes (de momento). 🙌" />}
+              : <Empty text="Sin gastos este mes, de momento." />}
           </div>
         );
       case 'cuentas': {
@@ -238,16 +247,16 @@ export function Dashboard({ month, setMonth, goTo, openTx, openDomis }: {
         if (normales.length === 0) return null;
         return (
           <div className="card">
-            <h2>💳 Tus cuentas</h2>
+            <h2>Tus cuentas</h2>
             {normales.map((a) => (
               <div className="plan-row" key={a.id}>
                 <div className="top">
-                  <span className="name">{a.name} <span className="footnote">· {ACC_TYPE_LABEL[a.type]} · {a.currency}</span></span>
+                  <span className="name">{a.name} <span className="footnote">{ACC_TYPE_LABEL[a.type]} · {a.currency}</span></span>
                   <span className="nums"><b>{fmt(accountBalance(a, txs), { currency: a.currency })}</b></span>
                 </div>
               </div>
             ))}
-            <p className="footnote" style={{ marginBottom: 0 }}>Total en {fx.base}: <b>{fmt(net)}</b> (con tus tipos de cambio de Ajustes).</p>
+            <p className="footnote">Total en {fx.base}: <b>{fmt(net)}</b> (con tus tipos de cambio de Ajustes).</p>
           </div>
         );
       }
@@ -256,49 +265,60 @@ export function Dashboard({ month, setMonth, goTo, openTx, openDomis }: {
     }
   }
 
+  // El patrimonio no depende del mes: si abre el panel, el selector de mes va debajo.
+  const heroFirst = layout[0].id === 'hero' && !layout[0].hidden;
+  const welcome = txs.length === 0 && (
+    <section className="card welcome">
+      <h2>Te damos la bienvenida a Faro</h2>
+      <p className="subtle">
+        Apunta un gasto y Faro empieza a trabajar. Todo se guarda solo en este dispositivo, sin cuentas ni IA.
+      </p>
+      <div className="btn-row">
+        <button className="btn primary" onClick={() => openTx('gasto')}>Registrar mi primer gasto</button>
+        <button className="btn" onClick={() => seedDemoData()}>Ver con datos de ejemplo</button>
+      </div>
+    </section>
+  );
+  const monthNav = <MonthNav month={month} setMonth={setMonth} />;
+
   return (
-    <>
-      <MonthNav month={month} setMonth={setMonth} />
+    <div className="panel">
+      {!heroFirst && welcome}
+      {!heroFirst && monthNav}
 
-      {txs.length === 0 && (
-        <div className="card">
-          <h2>🚀 Bienvenido a Faro</h2>
-          <p className="subtle" style={{ marginTop: 0 }}>
-            Tu dinero, tus reglas: todo se guarda en tu dispositivo y el asesor funciona con matemáticas, no con IA.
-          </p>
-          <div className="btn-row">
-            <button className="btn primary" onClick={() => openTx('gasto')}>Registrar mi primer gasto</button>
-            <button className="btn" onClick={() => seedDemoData()}>🧪 Ver con datos de ejemplo</button>
-          </div>
-        </div>
-      )}
-
-      {layout.map((p) => {
+      {layout.map((p, idx) => {
         const def = MODULES.find((m) => m.id === p.id)!;
         if (p.hidden && !editing) return null;
         const content = renderModule(p.id);
         if (!content && !editing) return null;
         return (
-          <div className={`mod ${p.hidden ? 'dimmed' : ''}`} key={p.id}>
-            {editing && (
-              <div className="mod-controls">
-                <span className="footnote" style={{ marginRight: 'auto' }}>{def.label}</span>
-                <button className="mini-btn" onClick={() => move(p.id, -1)} disabled={layout.indexOf(p) === 0} aria-label="Subir">↑</button>
-                <button className="mini-btn" onClick={() => move(p.id, 1)} disabled={layout.indexOf(p) === layout.length - 1} aria-label="Bajar">↓</button>
-                <button className="mini-btn" onClick={() => toggle(p.id)} aria-label={p.hidden ? 'Mostrar' : 'Ocultar'}>{p.hidden ? '🚫' : '👁'}</button>
-              </div>
+          <Fragment key={p.id}>
+            <div className={`mod mod-${p.id} ${p.hidden ? 'dimmed' : ''}`}>
+              {editing && (
+                <div className="mod-controls">
+                  <span>{def.label}</span>
+                  <button className="icon-btn" onClick={() => move(p.id, -1)} disabled={idx === 0} aria-label={`Subir ${def.label}`}><Icon name="arriba" size={18} /></button>
+                  <button className="icon-btn" onClick={() => move(p.id, 1)} disabled={idx === layout.length - 1} aria-label={`Bajar ${def.label}`}><Icon name="abajo" size={18} /></button>
+                  <button className="icon-btn" onClick={() => toggle(p.id)} aria-label={`${p.hidden ? 'Mostrar' : 'Ocultar'} ${def.label}`}><Icon name={p.hidden ? 'ocultar' : 'ver'} size={18} /></button>
+                </div>
+              )}
+              {content ?? <div className="card"><p className="subtle">Este módulo aparecerá cuando tenga datos que enseñar.</p></div>}
+            </div>
+            {idx === 0 && heroFirst && (
+              <>
+                {welcome}
+                {monthNav}
+              </>
             )}
-            {content ?? (editing ? <div className="card"><p className="subtle" style={{ margin: 0 }}>Este módulo aparecerá cuando tenga datos que enseñar.</p></div> : null)}
-          </div>
+          </Fragment>
         );
       })}
 
-      <div className="btn-row" style={{ justifyContent: 'center' }}>
-        <button className="btn small" onClick={() => setEditing(!editing)}>
-          {editing ? '✅ Listo' : '🎛️ Personalizar panel'}
+      <div className="panel-foot">
+        <button className="btn small" aria-pressed={editing} onClick={() => setEditing(!editing)}>
+          {editing ? 'Listo' : 'Personalizar panel'}
         </button>
       </div>
-      {editing && <p className="edit-hint">Reordena con ↑ ↓, oculta con 👁. Tu panel, a tu manera.</p>}
-    </>
+    </div>
   );
 }

@@ -14,11 +14,13 @@ npm run deploy    # prepara un PR de publicación (ver «Publicar»)
 ## Cómo funciona
 
 - **Todo movimiento entra en el plan**: los gastos descuentan del presupuesto de su categoría; las inversiones y las transferencias a cuentas de ahorro o metas suman a «Ahorro e inversión» del plan mensual.
-- **Panel modular**: en Inicio → «Personalizar panel» se reordenan (↑/↓) y ocultan (👁) los módulos; el layout persiste en `settings.panelLayout`.
+- **Panel modular**: en Inicio → «Personalizar panel» se reordenan y ocultan los módulos (en escritorio, a dos columnas); el layout persiste en `settings.panelLayout`.
 - **Metas de ahorro ("cajitas" al estilo Nu/Ualá)**: cuentas de tipo `ahorro` con `goal` (emoji, objetivo, fecha). El asesor calcula cuánto apartar al mes para llegar a la fecha.
 - **Pagos domiciliados** (`src/lib/recurrents.ts`): mensuales/semanales/anuales. Al abrir la app se registran los vencidos (catch-up) con ids deterministas `rec@fecha` — inmunes a duplicados por doble ejecución o dos pestañas. El asesor simula el calendario de cargos e ingresos y avisa si el saldo va a quedar en negativo.
 - **Multidivisa** (`src/lib/fx.ts`): cada cuenta y activo tiene su moneda; los totales, el plan y el asesor se expresan en la moneda base. Tipos de cambio **manuales** (editable en Ajustes; la app no llama a internet). Transferencias/aportaciones entre monedas guardan `amountTo` (lo que llega en destino).
 - **El asesor** (`src/advisor/rules.ts`): 11 reglas deterministas — ritmo de gasto proyectado, presupuestos 80 %/100 %, regla 50/30/20, fondo de emergencia, tasa de ahorro, concentración de cartera, gastos inusuales, pagos recurrentes sin domiciliar, registro al día, ritmo de cada meta y saldo insuficiente para próximos cargos. Cada señal guarda su fórmula (`calc`) y se muestra en la app.
+- **Navegación**: cada pantalla tiene su dirección (`#plan`, `#actividad`…), así que «atrás» vuelve a la anterior. Barra inferior en el celular y lateral desde 960 px.
+- **Diálogos y avisos**: `Modal` usa `<dialog>` nativo (foco, Escape y gesto «atrás»); `src/lib/feedback.ts` muestra avisos breves (`showToast`, con «Deshacer») y confirmaciones (`askConfirm`).
 - **Notificaciones**: campana in-app; notificaciones del sistema con permiso; revisión en segundo plano vía *Periodic Background Sync* (`public/sw.js`) con la PWA instalada.
 - **Copia de seguridad**: Ajustes → Exportar/Importar (JSON con todo).
 - Los importes se guardan en **céntimos** (enteros) para evitar errores de coma flotante.
@@ -49,10 +51,13 @@ src/
   db.ts               esquema Dexie v2 (migración incluida), datos por defecto y demo
   types.ts            modelos (cuentas+metas, movimientos, activos, domiciliados, divisas…)
   advisor/rules.ts    el motor de reglas del asesor (11 reglas)
+  lib/data.ts         lectura única de las tablas, compartida por todas las pantallas
+  lib/feedback.ts     avisos breves y confirmaciones
   lib/fx.ts           divisas y tipos de cambio manuales
   lib/recurrents.ts   motor de pagos domiciliados (ocurrencias + catch-up idempotente)
   lib/finance.ts      agregados financieros (conscientes de divisa)
   notifications.ts    permisos, service worker, periodic sync
   components/         pantallas + módulos (Dashboard modular, Metas, Domiciliados…)
 public/sw.js          caché offline + notificaciones en segundo plano
+tests/                pruebas en Chromium (interfaz y sin conexión) y del despliegue
 ```

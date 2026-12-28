@@ -12,14 +12,16 @@ export function getCurrency(): string {
 export function fmt(cents: number, opts?: { sign?: boolean; compact?: boolean; currency?: string }): string {
   const value = cents / 100;
   const code = opts?.currency ?? baseCurrency;
+  // Compacto: sin decimales si sobran, pero nunca con uno solo ($709.70, no $709.7).
+  const digits = opts?.compact && (Math.abs(value) >= 1000 || cents % 100 === 0) ? 0 : 2;
   let formatted: string;
   try {
     formatted = new Intl.NumberFormat('es-MX', {
       style: 'currency',
       currency: code,
       currencyDisplay: 'narrowSymbol',
-      maximumFractionDigits: opts?.compact && Math.abs(value) >= 1000 ? 0 : 2,
-      minimumFractionDigits: opts?.compact ? 0 : 2,
+      maximumFractionDigits: digits,
+      minimumFractionDigits: digits,
     }).format(value);
   } catch {
     formatted = value.toFixed(2) + ' ' + code;

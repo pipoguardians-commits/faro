@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db';
 import type { Asset } from '../types';
-import { todayISO } from '../lib/dates';
+import { useData } from '../lib/data';
+import { shortDate, todayISO } from '../lib/dates';
+import { showToast } from '../lib/feedback';
 import { centsToInput, fmt, fmtPct, parseAmount } from '../lib/money';
 import { fxFromSettings, toBase } from '../lib/fx';
 import { investedByAsset } from '../lib/finance';
@@ -19,18 +20,25 @@ const KIND_LABELS: Record<Asset['kind'], string> = {
 };
 
 function ValueCell({ asset }: { asset: Asset }) {
-  async function save(text: string) {
-    const cents = parseAmount(text);
-    if (!isFinite(cents) || cents < 0) return;
+  const saved = centsToInput(asset.currentValue);
+  async function save(input: HTMLInputElement) {
+    if (input.value.trim() === saved) return;
+    const cents = parseAmount(input.value);
+    if (!input.value.trim() || !isFinite(cents) || cents < 0) {
+      input.value = saved;
+      showToast('No se entiende ese valor. Escríbelo sin separador de miles: 1500.50');
+      return;
+    }
     await db.assets.update(asset.id, { currentValue: cents, valueUpdatedAt: todayISO() });
+    showToast(`${asset.name} vale ahora ${fmt(cents, { currency: asset.currency })}`);
   }
   return (
     <input
       key={`${asset.id}:${asset.currentValue}`}
       className="budget-input"
       inputMode="decimal"
-      defaultValue={centsToInput(asset.currentValue)}
-      onBlur={(e) => save(e.target.value)}
+      defaultValue={saved}
+      onBlur={(e) => save(e.target)}
       onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
       aria-label={`Valor actual de ${asset.name}`}
     />
@@ -41,9 +49,8 @@ export function Inversiones() {
   const [formAsset, setFormAsset] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
 
-  const settings = useLiveQuery(() => db.settings.get('app'), []);
-  const assets = useLiveQuery(() => db.assets.toArray(), []) ?? [];
-  const txs = useLiveQuery(() => db.transactions.toArray(), []) ?? [];
+
+  const { settings, assets, txs } = useData();
 
   const fx = fxFromSettings(settings);
   const invested = investedByAsset(txs);
@@ -64,11 +71,11 @@ export function Inversiones() {
           <div className="label">Aportado</div>
           <div className="value">{fmt(investedBase, { compact: true })}</div>
         </div>
-        <div className="tile" style={{ gridColumn: '1 / -1' }}>
+        <div className="tile wide">
           <div className="label">Rendimiento</div>
           <div className={`value ${perf >= 0 ? 'pos' : 'neg'}`}>
             {fmt(perf, { sign: true, compact: true })}
-            {investedBase > 0 && <span style={{ fontSize: 14, fontWeight: 650 }}> · {fmtPct(perf / investedBase, 1)}</span>}
+            {investedBase > 0 && <span className="value-note"> {fmtPct(perf / investedBase, 1)}</span>}
           </div>
           <div className="delta">Todo convertido a {fx.base} con tus tipos de cambio.</div>
         </div>
@@ -84,7 +91,7 @@ export function Inversiones() {
       <div className="card">
         <h2>Tus activos</h2>
         {assets.length === 0 && (
-          <Empty icon="🌱" text="Registra tu primera aportación: podrás crear el activo (y su moneda) en el mismo formulario." />
+          <Empty text="Registra tu primera aportación: podrás crear el activo (y su moneda) en el mismo formulario." />
         )}
         {assets.map((a) => {
           const inv = invested.get(a.id) ?? 0;
@@ -93,24 +100,23 @@ export function Inversiones() {
           return (
             <div className="plan-row" key={a.id}>
               <div className="top">
-                <span className="name">{a.name} <span className="footnote">· {KIND_LABELS[a.kind]} · {a.currency}</span></span>
-                <span className="nums">valor: <ValueCell asset={a} /></span>
+                <span className="name">{a.name}<span className="footnote">{KIND_LABELS[a.kind]} · {a.currency} · al {shortDate(a.valueUpdatedAt)}</span></span>
+                <label className="value-field"><span className="footnote">Valor actual</span><ValueCell asset={a} /></label>
               </div>
               <div className="top">
                 <span className="footnote">
-                  Aportado {fmt(inv, cur)}{inv > 0 && (
-                    <> · <b className={p >= 0 ? 'pos' : 'neg'}>{fmt(p, { sign: true, ...cur })} ({fmtPct(inv > 0 ? p / inv : 0, 1)})</b></>
-                  )} · actualizado el {a.valueUpdatedAt}
+                  Aportado {fmt(inv, cur)}
+                  {inv > 0 && <><br /><b className={p >= 0 ? 'pos' : 'neg'}>{fmt(p, { sign: true, ...cur })} ({fmtPct(p / inv, 1)})</b></>}
                 </span>
-                <button className="btn small" onClick={() => setFormAsset(a.id)}>Aportar</button>
+                <button className="btn small" onClick={() => setFormAsset(a.id)} aria-label={`Aportar a ${a.name}`}>Aportar</button>
               </div>
             </div>
           );
         })}
-        <div className="btn-row" style={{ marginTop: 12 }}>
-          <button className="btn primary" onClick={() => setShowForm(true)}>＋ Nueva aportación o activo</button>
+        <div className="btn-row">
+          <button className="btn primary" onClick={() => setShowForm(true)}>Nueva aportación o activo</button>
         </div>
-        <p className="footnote" style={{ marginBottom: 0 }}>
+        <p className="footnote">
           El valor actual lo actualizas tú cuando quieras (desde tu bróker o exchange): Faro no se conecta a internet. Cada aportación descuenta de tu cuenta y suma a tu plan mensual como ahorro.
         </p>
       </div>

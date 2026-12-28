@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { fmt } from '../lib/money';
 
-/* Barras mensuales: ingresos frente a gastos, con tooltip por mes. */
+/* Barras mensuales: ingresos frente a gastos, con el detalle del mes elegido. */
 export interface MonthPoint {
   mk: string;
   label: string;
@@ -10,46 +10,35 @@ export interface MonthPoint {
 }
 
 export function MonthlyBars({ data }: { data: MonthPoint[] }) {
-  const [hover, setHover] = useState<number | null>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+  const sel = data.find((p) => p.mk === picked) ?? data[data.length - 1];
   const max = Math.max(1, ...data.map((p) => Math.max(p.ingresos, p.gastos)));
-  const H = 140;
+  const h = (v: number) => `${Math.max(1.5, (v / max) * 100)}%`;
 
   return (
-    <div className="chart-wrap">
-      <div className="legend">
-        <span><i className="sw" style={{ background: 'var(--accent)' }} />Ingresos</span>
-        <span><i className="sw" style={{ background: 'var(--s2)' }} />Gastos</span>
-      </div>
-      <div className="mbars" onMouseLeave={() => setHover(null)}>
-        {data.map((p, i) => (
-          <div
+    <div>
+      <dl className="readout" aria-live="polite">
+        <div><dt><i className="sw" style={{ background: 'var(--s1)' }} />Ingresos</dt><dd>{fmt(sel.ingresos, { compact: true })}</dd></div>
+        <div><dt><i className="sw" style={{ background: 'var(--s2)' }} />Gastos</dt><dd>{fmt(sel.gastos, { compact: true })}</dd></div>
+        <div><dt>Diferencia</dt><dd>{fmt(sel.ingresos - sel.gastos, { sign: true, compact: true })}</dd></div>
+      </dl>
+      <div className="mbars">
+        {data.map((p) => (
+          <button
             key={p.mk}
             className="mgroup"
-            onMouseEnter={() => setHover(i)}
-            onClick={() => setHover(hover === i ? null : i)}
+            aria-pressed={p === sel}
+            aria-label={`${p.label}: ingresos ${fmt(p.ingresos)}, gastos ${fmt(p.gastos)}`}
+            onClick={() => setPicked(p.mk)}
+            onPointerEnter={(e) => { if (e.pointerType === 'mouse') setPicked(p.mk); }}
           >
-            <div className="mcols" style={{ height: H }}>
-              <i className="mbar" style={{ height: Math.max(2, (p.ingresos / max) * H), background: 'var(--accent)' }} />
-              <i className="mbar" style={{ height: Math.max(2, (p.gastos / max) * H), background: 'var(--s2)' }} />
-            </div>
-            <div className="mlabel">{p.label}</div>
-          </div>
+            <span className="mcols">
+              <i style={{ height: h(p.ingresos), background: 'var(--s1)' }} />
+              <i style={{ height: h(p.gastos), background: 'var(--s2)' }} />
+            </span>
+            <span className="mlabel">{p.label}</span>
+          </button>
         ))}
-        {hover !== null && data[hover] && (
-          <div
-            className="tooltip"
-            style={{
-              left: `${((hover + 0.5) / data.length) * 100}%`,
-              top: 0,
-              transform: 'translate(-50%, -20%)',
-            }}
-          >
-            <div className="tt-title">{data[hover].label}</div>
-            <div className="tt-row"><span>Ingresos</span><b>{fmt(data[hover].ingresos)}</b></div>
-            <div className="tt-row"><span>Gastos</span><b>{fmt(data[hover].gastos)}</b></div>
-            <div className="tt-row"><span>Diferencia</span><b>{fmt(data[hover].ingresos - data[hover].gastos, { sign: true })}</b></div>
-          </div>
-        )}
       </div>
     </div>
   );
@@ -71,19 +60,20 @@ export function CategoryBars({ items }: { items: { label: string; value: number 
   );
 }
 
-/* Barra de progreso con estados (80 % / 100 %). */
-export function Progress({ value, max }: { value: number; max: number }) {
+/* Barra de progreso. En un gasto, acercarse al límite avisa (80 % / 100 %); en una meta, llegar es bueno. */
+export function Progress({ value, max, goal, label }: { value: number; max: number; goal?: boolean; label: string }) {
   const pct = max > 0 ? (value / max) * 100 : 0;
-  const cls = pct >= 100 ? 'over' : pct >= 80 ? 'warn' : '';
+  const cls = goal ? (pct >= 100 ? 'done' : '') : pct >= 100 ? 'over' : pct >= 80 ? 'warn' : '';
+  const shown = Math.max(0, Math.min(100, pct));
   return (
-    <div className="progress">
-      <i className={cls} style={{ width: `${Math.min(100, pct)}%` }} />
+    <div className="progress" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(shown)}>
+      <i className={cls} style={{ width: `${shown}%` }} />
     </div>
   );
 }
 
 /* Reparto de cartera: barra apilada al 100 % con hueco de 2 px y leyenda. */
-const ALLOC_COLORS = ['var(--accent)', 'var(--s2)', 'var(--s3)', 'var(--baseline)'];
+const ALLOC_COLORS = ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)'];
 
 export function AllocationBar({ parts }: { parts: { label: string; value: number }[] }) {
   const sorted = [...parts].filter((p) => p.value > 0).sort((a, b) => b.value - a.value);
@@ -101,7 +91,7 @@ export function AllocationBar({ parts }: { parts: { label: string; value: number
           <i key={i} style={{ width: `${(p.value / total) * 100}%`, background: ALLOC_COLORS[i] }} />
         ))}
       </div>
-      <div className="legend" style={{ marginTop: 8, marginBottom: 0 }}>
+      <div className="legend">
         {shown.map((p, i) => (
           <span key={i}>
             <i className="sw" style={{ background: ALLOC_COLORS[i] }} />

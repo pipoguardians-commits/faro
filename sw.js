@@ -2,9 +2,26 @@
 const SHELL_CACHE = 'faro-shell-v1';
 const ASSET_CACHE = 'faro-assets-v1';
 
-self.addEventListener('install', () => {
+self.addEventListener('install', (event) => {
   self.skipWaiting();
+  // Si la descarga previa falla, el SW se instala igual y el caché se llena con el uso.
+  event.waitUntil(precargarApp().catch(() => undefined));
 });
+
+/* Guarda index.html y los archivos que enlaza, para abrir sin conexión desde la primera visita. */
+async function precargarApp() {
+  const page = await fetch('index.html', { cache: 'no-cache' });
+  if (!page.ok) return;
+  const html = await page.clone().text();
+  const urls = [...html.matchAll(/\b(?:src|href)="([^"]+)"/g)]
+    .map((m) => new URL(m[1], page.url).href)
+    .filter((u) => u.startsWith(self.registration.scope));
+  const assets = await caches.open(ASSET_CACHE);
+  await assets.addAll([...new Set(urls)]);
+  // Al final: la página solo se guarda si ya están todos sus archivos.
+  const shell = await caches.open(SHELL_CACHE);
+  await shell.put('index.html', page);
+}
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
@@ -32,8 +49,10 @@ self.addEventListener('fetch', (event) => {
       (async () => {
         try {
           const fresh = await fetch(req);
-          const cache = await caches.open(SHELL_CACHE);
-          cache.put('index.html', fresh.clone()); // relativo al ámbito del SW
+          if (fresh.ok) {
+            const cache = await caches.open(SHELL_CACHE);
+            cache.put('index.html', fresh.clone()); // relativo al ámbito del SW
+          }
           return fresh;
         } catch {
           const cached = await caches.match('index.html');

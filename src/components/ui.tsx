@@ -89,13 +89,13 @@ export function TypePicker({ value, onChange }: { value: TxType; onChange: (t: T
   );
 }
 
-/** Repite el importe tal como se va a guardar: «1,500» se lee como 1.50 y así se nota antes de guardar. */
+/** Repite el importe tal como se va a guardar: así un error se nota antes de guardar. */
 export function AmountEcho({ text, currency }: { text: string; currency?: string }) {
   const cents = text.trim() ? parseAmount(text) : NaN;
   if (!text.trim()) return null;
   return (
     <small className={isFinite(cents) ? 'echo' : 'echo neg'} aria-live="polite">
-      {isFinite(cents) ? `Se guardará ${fmt(cents, { currency })}` : 'No se entiende este importe. Escríbelo sin separador de miles: 1500.50'}
+      {isFinite(cents) ? `Se guardará ${fmt(cents, { currency })}` : 'No se entiende este importe. Escríbelo así: 1,500.50'}
     </small>
   );
 }
@@ -106,17 +106,17 @@ export function FormError({ text }: { text: string }) {
 
 /** Pinta el aviso breve y la confirmación pendientes. Se monta una vez, en App. */
 export function FeedbackHost() {
-  const { toast, confirmation } = useSyncExternalStore(feedback.subscribe, feedback.get);
+  const { toasts, confirmation } = useSyncExternalStore(feedback.subscribe, feedback.get);
   return (
     <>
       <div className="toast-area" role="status">
-        {toast && (
+        {toasts.map((toast) => (
           <div className="toast" key={toast.id}>
             <span>{toast.text}</span>
-            {toast.action && <button onClick={() => { toast.action!.run(); hideToast(); }}>{toast.action.label}</button>}
-            <button onClick={hideToast} aria-label="Cerrar aviso"><Icon name="cerrar" size={18} /></button>
+            {toast.action && <button onClick={() => { toast.action!.run(); hideToast(toast.id); }}>{toast.action.label}</button>}
+            <button onClick={() => hideToast(toast.id)} aria-label="Cerrar aviso"><Icon name="cerrar" size={18} /></button>
           </div>
-        )}
+        ))}
       </div>
       {confirmation && (
         <Modal key={confirmation.title} title={confirmation.title} onClose={() => confirmation.resolve(false)}>

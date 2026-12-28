@@ -26,7 +26,7 @@ function ValueCell({ asset }: { asset: Asset }) {
     const cents = parseAmount(input.value);
     if (!input.value.trim() || !isFinite(cents) || cents < 0) {
       input.value = saved;
-      showToast('No se entiende ese valor. Escríbelo sin separador de miles: 1500.50');
+      showToast('No se entiende ese valor. Escríbelo así: 1,500.50');
       return;
     }
     await db.assets.update(asset.id, { currentValue: cents, valueUpdatedAt: todayISO() });

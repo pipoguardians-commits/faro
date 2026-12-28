@@ -13,12 +13,11 @@ export interface Confirmation {
 }
 
 interface State {
-  toast: Toast | null;
+  toasts: Toast[];
   confirmation: Confirmation | null;
 }
 
-let state: State = { toast: null, confirmation: null };
-let timer: ReturnType<typeof setTimeout> | undefined;
+let state: State = { toasts: [], confirmation: null };
 let nextId = 1;
 const listeners = new Set<() => void>();
 
@@ -35,15 +34,18 @@ export const feedback = {
   },
 };
 
+/**
+ * Un aviso informativo sustituye al anterior. Los que traen acción («Deshacer») se apilan
+ * y caducan por separado: dos borrados seguidos se pueden recuperar los dos.
+ */
 export function showToast(text: string, action?: Toast['action']) {
-  clearTimeout(timer);
-  set({ toast: { id: nextId++, text, action } });
-  timer = setTimeout(hideToast, action ? 10000 : 5000);
+  const id = nextId++;
+  set({ toasts: [...state.toasts.filter((t) => t.action), { id, text, action }] });
+  setTimeout(() => hideToast(id), action ? 10000 : 5000);
 }
 
-export function hideToast() {
-  clearTimeout(timer);
-  set({ toast: null });
+export function hideToast(id: number) {
+  if (state.toasts.some((t) => t.id === id)) set({ toasts: state.toasts.filter((t) => t.id !== id) });
 }
 
 /** Sustituye a window.confirm: resuelve true solo si se pulsa el botón de la acción. */

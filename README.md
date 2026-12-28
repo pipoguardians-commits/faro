@@ -24,6 +24,7 @@ npm run deploy    # prepara un PR de publicación (ver «Publicar»)
 - **Notificaciones**: campana in-app; notificaciones del sistema con permiso; revisión en segundo plano vía *Periodic Background Sync* (`public/sw.js`) con la PWA instalada.
 - **Copia de seguridad**: Ajustes → Exportar/Importar (JSON con todo).
 - Los importes se guardan en **céntimos** (enteros) para evitar errores de coma flotante.
+- **Importes en formato mexicano**: `1,500` y `1,500.00` son mil quinientos; una coma que no puede ser de miles se lee como decimal (`12,50`).
 
 ## App publicada
 

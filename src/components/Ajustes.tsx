@@ -59,7 +59,7 @@ function RateCell({ code, rate, onSave }: { code: string; rate: number; onSave: 
       key={`${code}:${rate}`}
       className="budget-input"
       inputMode="decimal"
-      defaultValue={String(rate).replace('.', ',')}
+      defaultValue={String(rate)}
       onBlur={(e) => {
         const v = Number(e.target.value.trim().replace(',', '.'));
         if (isFinite(v) && v > 0) onSave(v);

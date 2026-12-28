@@ -64,6 +64,12 @@ export default function App() {
   const [newTx, setNewTx] = useState<TxType | null>(null);
   const [showDomis, setShowDomis] = useState(false);
 
+  // Al cambiar de pantalla con «atrás» no debe quedar un formulario abierto encima de otra.
+  useEffect(() => {
+    setNewTx(null);
+    setShowDomis(false);
+  }, [tab]);
+
   const data = useLiveQuery(readAll, []);
   if (data?.settings) setCurrency(data.settings.currency);
   const unread = data?.insights.filter((i) => !i.read).length ?? 0;

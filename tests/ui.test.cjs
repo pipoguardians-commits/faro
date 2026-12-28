@@ -66,6 +66,21 @@ for (const width of [320, 360, 1280]) {
   });
 }
 
+test('los importes de nueve cifras caben a 320 px', async () => {
+  const page = await openDemo({ width: 320 });
+  await page.getByRole('button', { name: 'Ingreso', exact: true }).click();
+  await page.getByLabel(/^Importe/).fill('123456789.01');
+  await page.getByRole('button', { name: 'Nómina', exact: true }).click();
+  await page.getByRole('button', { name: 'Guardar ingreso' }).click();
+  await page.getByRole('dialog').waitFor({ state: 'detached' });
+  for (const tab of TABS) {
+    await go(page, tab);
+    const extra = await page.evaluate(() => Math.max(...[...document.querySelectorAll('main *')]
+      .filter((el) => !el.closest('.scroll')).map((el) => el.getBoundingClientRect().right)) - innerWidth);
+    assert.ok(extra <= 0, `pantalla ${tab || '#inicio'}: sobran ${extra} px`);
+  }
+});
+
 for (const colorScheme of ['light', 'dark']) {
   test(`el texto alcanza un contraste de 4,5:1 (${colorScheme})`, async () => {
     const page = await openDemo({ colorScheme });
@@ -124,7 +139,7 @@ test('registrar un gasto: avisa de cómo se lee el importe y un doble envío no 
   const page = await openDemo({ tab: '#actividad' });
   await page.getByRole('button', { name: 'Nuevo movimiento' }).click();
   const amount = page.getByLabel(/^Importe/);
-  await amount.fill('1,500.00');
+  await amount.fill('1,50.00');
   await page.getByText('No se entiende este importe').waitFor();
   await amount.fill('1500.50');
   await page.getByText('Se guardará $1,500.50').waitFor();
@@ -138,13 +153,44 @@ test('registrar un gasto: avisa de cómo se lee el importe y un doble envío no 
   assert.equal(await page.locator('.tx-row').count(), 1);
 });
 
-test('un movimiento eliminado se puede recuperar', async () => {
+test('los importes se leen en formato mexicano y el campo se relee igual', async () => {
+  const page = await openDemo({ tab: '#actividad' });
+  await page.getByRole('button', { name: 'Nuevo movimiento' }).click();
+  const amount = page.getByLabel(/^Importe/);
+  const read = {
+    '1,500': '$1,500.00', '1,500.00': '$1,500.00', '$ 1,234,567.89': '$1,234,567.89', '1500': '$1,500.00', '1500.5': '$1,500.50',
+    '12,50': '$12.50', '1500,50': '$1,500.50', '0,500': '$0.50', '1.500,50': '$1,500.50', '1.5': '$1.50', '.75': '$0.75',
+  };
+  for (const [text, shown] of Object.entries(read)) {
+    await amount.fill(text);
+    assert.equal(await page.locator('.echo').textContent(), `Se guardará ${shown}`, `«${text}»`);
+  }
+  for (const text of ['1,50.00', '12,345,67', '1.500.000', 'abc', '1e5', ',']) {
+    await amount.fill(text);
+    assert.match(await page.locator('.echo').textContent(), /^No se entiende/, `«${text}»`);
+  }
+  await page.keyboard.press('Escape');
+
+  await go(page, '#plan');
+  const input = page.locator('.plan-row', { hasText: 'Vivienda' }).locator('input');
+  for (const text of ['9,000', '12,50']) {
+    await input.fill(text);
+    await input.blur();
+    await page.waitForFunction((t) => document.activeElement.tagName === 'BODY' && [...document.querySelectorAll('.toast')].some((e) => e.textContent.includes(t)), text === '9,000' ? '$9,000.00' : '$12.50');
+    assert.equal(await input.inputValue(), text === '9,000' ? '9,000.00' : '12.50');
+  }
+});
+
+test('dos movimientos eliminados seguidos se pueden recuperar', async () => {
   const page = await openDemo({ tab: '#actividad' });
   const rows = page.locator('.tx-row');
   const count = await rows.count();
-  await rows.first().click();
-  await page.getByRole('button', { name: 'Eliminar' }).click();
-  await page.waitForFunction((n) => document.querySelectorAll('.tx-row').length === n - 1, count);
+  for (const left of [count - 1, count - 2]) {
+    await rows.first().click();
+    await page.getByRole('button', { name: 'Eliminar' }).click();
+    await page.waitForFunction((n) => document.querySelectorAll('.tx-row').length === n, left);
+  }
+  await page.getByRole('button', { name: 'Deshacer' }).first().click();
   await page.getByRole('button', { name: 'Deshacer' }).click();
   await page.waitForFunction((n) => document.querySelectorAll('.tx-row').length === n, count);
 });
@@ -152,12 +198,12 @@ test('un movimiento eliminado se puede recuperar', async () => {
 test('un presupuesto mal escrito no borra el que ya había', async () => {
   const page = await openDemo({ tab: '#plan' });
   const input = page.locator('.plan-row', { hasText: 'Vivienda' }).locator('input');
-  await input.fill('9,000.00');
+  await input.fill('9,00.00');
   await input.blur();
   await page.waitForTimeout(200);
   await page.reload();
   await input.waitFor();
-  assert.equal(await input.inputValue(), '8000,00');
+  assert.equal(await input.inputValue(), '8,000.00');
 });
 
 test('la barra de ahorro no se pinta como exceso al alcanzar la meta', async () => {
@@ -178,6 +224,8 @@ test('«atrás» vuelve a la pantalla anterior', async () => {
   const page = await openDemo();
   await page.getByRole('button', { name: 'Plan', exact: true }).click();
   await page.getByText('Presupuesto por categoría').waitFor();
+  await page.getByRole('button', { name: 'Nuevo movimiento' }).click();
   await page.goBack();
   await page.getByText('Próximos cargos').waitFor();
+  assert.equal(await page.getByRole('dialog').count(), 0, 'el formulario no queda abierto encima');
 });

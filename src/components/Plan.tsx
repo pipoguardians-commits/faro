@@ -20,7 +20,7 @@ function BudgetCell({ categoryId, amount, name }: { categoryId: string; amount: 
     if (!isFinite(cents) || cents < 0) {
       // Un importe que no se entiende no debe borrar el presupuesto que ya había.
       input.value = saved;
-      showToast('No se entiende ese importe. Escríbelo sin separador de miles: 1500.50');
+      showToast('No se entiende ese importe. Escríbelo así: 1,500.50');
       return;
     }
     if (cents === 0) {

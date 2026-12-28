@@ -101,3 +101,9 @@ export function expenseCategories(categories: Category[]): Category[] {
 export function goalAccounts(accounts: Account[]): Account[] {
   return accounts.filter((a) => a.goal);
 }
+
+/** Cuenta propuesta en los formularios: la del día a día, no la de ahorro ni una meta. */
+export function defaultAccountId(accounts: Account[]): string {
+  const pick = accounts.find((a) => a.type === 'corriente') ?? accounts.find((a) => !a.goal) ?? accounts[0];
+  return pick?.id ?? '';
+}

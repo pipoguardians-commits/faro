@@ -47,6 +47,11 @@ export function dayLabel(dateISO: string): string {
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
+/** '15 may 2027': para mostrar una fecha suelta. */
+export function shortDate(dateISO: string): string {
+  return new Date(dateISO + 'T12:00:00').toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
 export function daysBetween(aISO: string, bISO: string): number {
   const a = new Date(aISO + 'T12:00:00').getTime();
   const b = new Date(bISO + 'T12:00:00').getTime();

@@ -1,7 +1,8 @@
-import { useLiveQuery } from 'dexie-react-hooks';
 import { db, SAVINGS_BUDGET_ID } from '../db';
 import { daysInMonth, elapsedDays, monthKey } from '../lib/dates';
 import { centsToInput, fmt, parseAmount } from '../lib/money';
+import { useData } from '../lib/data';
+import { showToast } from '../lib/feedback';
 import { fxFromSettings } from '../lib/fx';
 import {
   budgetMap, expenseCategories, planTotal, savingsGoal, spentByCategory, totalsOfMonth,
@@ -10,13 +11,24 @@ import { Progress } from './charts';
 import { MonthNav } from './ui';
 import { MetasCard } from './Metas';
 
-function BudgetCell({ categoryId, amount }: { categoryId: string; amount: number }) {
-  async function save(text: string) {
-    const cents = text.trim() === '' ? 0 : parseAmount(text);
-    if (!isFinite(cents) || cents <= 0) {
+function BudgetCell({ categoryId, amount, name }: { categoryId: string; amount: number; name: string }) {
+  const saved = amount > 0 ? centsToInput(amount) : '';
+  async function save(input: HTMLInputElement) {
+    const text = input.value.trim();
+    if (text === saved) return;
+    const cents = text === '' ? 0 : parseAmount(text);
+    if (!isFinite(cents) || cents < 0) {
+      // Un importe que no se entiende no debe borrar el presupuesto que ya había.
+      input.value = saved;
+      showToast('No se entiende ese importe. Escríbelo así: 1,500.50');
+      return;
+    }
+    if (cents === 0) {
       await db.budgets.delete(`default|${categoryId}`);
+      showToast(`${name}: sin límite`);
     } else {
       await db.budgets.put({ id: `default|${categoryId}`, month: 'default', categoryId, amount: cents });
+      showToast(`${name}: ${fmt(cents)} al mes`);
     }
   }
   return (
@@ -24,21 +36,18 @@ function BudgetCell({ categoryId, amount }: { categoryId: string; amount: number
       key={`${categoryId}:${amount}`}
       className="budget-input"
       inputMode="decimal"
-      placeholder="—"
-      defaultValue={amount > 0 ? centsToInput(amount) : ''}
-      onBlur={(e) => save(e.target.value)}
+      placeholder="Sin límite"
+      defaultValue={saved}
+      onBlur={(e) => save(e.target)}
       onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
-      aria-label="Presupuesto mensual"
+      aria-label={`Presupuesto mensual: ${name}`}
     />
   );
 }
 
 export function Plan({ month, setMonth }: { month: string; setMonth: (m: string) => void }) {
-  const settings = useLiveQuery(() => db.settings.get('app'), []);
-  const txs = useLiveQuery(() => db.transactions.toArray(), []) ?? [];
-  const accounts = useLiveQuery(() => db.accounts.toArray(), []) ?? [];
-  const categories = useLiveQuery(() => db.categories.toArray(), []) ?? [];
-  const budgets = useLiveQuery(() => db.budgets.toArray(), []) ?? [];
+
+  const { settings, txs, accounts, categories, budgets } = useData();
 
   const fx = fxFromSettings(settings);
   const spent = spentByCategory(txs, month, accounts, fx);
@@ -59,44 +68,37 @@ export function Plan({ month, setMonth }: { month: string; setMonth: (m: string)
     <>
       <MonthNav month={month} setMonth={setMonth} />
 
-      <div className="card">
-        <h2>Resumen del plan</h2>
+      <section className="card">
+        <h2>Gasto del mes</h2>
         {plan > 0 ? (
-          <div className="plan-row" style={{ borderBottom: 'none', paddingTop: 4 }}>
-            <div className="top">
-              <span className="name">Gasto total</span>
-              <span className="nums"><b>{fmt(totals.expenses)}</b> de {fmt(plan)}</span>
-            </div>
-            <Progress value={totals.expenses} max={plan} />
+          <>
+            <p className="plan-total"><b>{fmt(totals.expenses, { compact: true })}</b> gastados de {fmt(plan, { compact: true })}</p>
+            <Progress value={totals.expenses} max={plan} label="Gasto total frente al plan" />
             {proj !== null && (
-              <span className="footnote">
-                Proyección a fin de mes: <b style={{ color: proj > plan ? 'var(--crit)' : 'var(--good-text)' }}>{fmt(proj)}</b> ({fmt(totals.expenses)} en {d} días × {daysInMonth(month)}/{d})
-              </span>
+              <p className="footnote">
+                Proyección a fin de mes: <b className={proj > plan ? 'neg' : 'pos'}>{fmt(proj)}</b> ({fmt(totals.expenses)} en {d} días × {daysInMonth(month)}/{d})
+              </p>
             )}
-          </div>
+          </>
         ) : (
-          <p className="subtle" style={{ margin: 0 }}>
-            Pon un presupuesto a tus categorías aquí abajo y Faro vigilará tu ritmo de gasto y te avisará antes de pasarte. 💙
+          <p className="subtle">
+            Pon un presupuesto a tus categorías aquí abajo y Faro te avisará antes de pasarte.
           </p>
         )}
-      </div>
+      </section>
 
-      <div className="card">
-        <h2>💎 Ahorro e inversión</h2>
-        <div className="plan-row" style={{ borderBottom: 'none' }}>
+      <section className="card">
+        <h2>Ahorro e inversión</h2>
+        <p className="plan-total"><b>{fmt(totals.savings, { compact: true })}</b> guardados este mes</p>
+        {goal > 0 && <Progress goal value={totals.savings} max={goal} label="Ahorro del mes frente a la meta" />}
+        <div className="plan-row">
           <div className="top">
-            <span className="name">Este mes llevas</span>
-            <span className="nums">
-              <b>{fmt(totals.savings)}</b>{goal > 0 ? <> de {fmt(goal)} de meta</> : null}
-              {' · meta: '}<BudgetCell categoryId={SAVINGS_BUDGET_ID} amount={goal} />
-            </span>
+            <span className="name">Meta mensual</span>
+            <BudgetCell categoryId={SAVINGS_BUDGET_ID} amount={goal} name="Meta de ahorro" />
           </div>
-          {goal > 0 && <Progress value={totals.savings} max={goal} />}
-          <span className="footnote">
-            Suma tus aportaciones a inversiones y las transferencias a cuentas de ahorro o metas. Todo movimiento que hagas se integra aquí solo.
-          </span>
         </div>
-      </div>
+        <p className="footnote">Suma tus aportaciones a inversiones y lo que mueves a cuentas de ahorro o metas.</p>
+      </section>
 
       <MetasCard />
 
@@ -107,24 +109,22 @@ export function Plan({ month, setMonth }: { month: string; setMonth: (m: string)
           return (
             <div className="plan-row" key={cat.id}>
               <div className="top">
-                <span className="name">{cat.emoji} {cat.name}</span>
-                <span className="nums">
-                  <b>{fmt(s, { compact: true })}</b>{' '}
-                  / <BudgetCell categoryId={cat.id} amount={b} />
-                </span>
+                <span className="name"><span aria-hidden="true">{cat.emoji}</span> {cat.name}</span>
+                <BudgetCell categoryId={cat.id} amount={b} name={cat.name} />
               </div>
-              {b > 0 && <Progress value={s} max={b} />}
-              {b > 0 && pct >= 1 && (
-                <span className="state over">⚠ Excedido en {fmt(s - b)}</span>
-              )}
-              {b > 0 && pct >= 0.8 && pct < 1 && (
-                <span className="state warn">Al {Math.round(pct * 100)} % del presupuesto</span>
+              {b > 0 && <Progress value={s} max={b} label={`Gasto en ${cat.name}`} />}
+              {(b > 0 || s > 0) && (
+                <div className="state">
+                  <span>{fmt(s, { compact: true })} gastados</span>
+                  {b > 0 && pct > 1 && <b className="neg">Excedido en {fmt(s - b, { compact: true })}</b>}
+                  {b > 0 && pct <= 1 && <span>{pct >= 0.8 ? <b>Al {Math.round(pct * 100)} %</b> : null} Quedan {fmt(b - s, { compact: true })}</span>}
+                </div>
               )}
             </div>
           );
         })}
-        <p className="footnote" style={{ marginBottom: 0 }}>
-          Escribe el presupuesto de cada categoría en {fx.base} (tu moneda base). Déjalo vacío para no ponerle límite. Los gastos en otras divisas se convierten con tus tipos de cambio de Ajustes.
+        <p className="footnote">
+          Escribe el presupuesto en {fx.base}, tu moneda base, o déjalo vacío para no poner límite. Los gastos en otras divisas se convierten con tus tipos de cambio de Ajustes.
         </p>
       </div>
     </>

@@ -1,29 +1,26 @@
-import { useMemo, useState } from 'react';
-import { useLiveQuery } from 'dexie-react-hooks';
+import { useMemo, useRef, useState } from 'react';
 import { db, uid } from '../db';
 import type { Recurrent, RecurrentFreq, TxType } from '../types';
 import { todayISO } from '../lib/dates';
 import { centsToInput, fmt, parseAmount } from '../lib/money';
 import { nextOccurrence, postDueRecurrents, scheduleLabel } from '../lib/recurrents';
-import { Empty, Modal } from './ui';
-
-const TYPE_LABELS: Record<TxType, string> = {
-  gasto: 'Gasto', ingreso: 'Ingreso', transferencia: 'Transfer.', inversion: 'Inversión',
-};
+import { useData } from '../lib/data';
+import { askConfirm } from '../lib/feedback';
+import { defaultAccountId } from '../lib/finance';
+import { AmountEcho, Empty, FormError, Modal, TypePicker } from './ui';
 
 const WEEKDAYS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 const MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
 
 function RecurrentForm({ rec, onClose }: { rec?: Recurrent; onClose: () => void }) {
-  const accounts = useLiveQuery(() => db.accounts.toArray(), []) ?? [];
-  const categories = useLiveQuery(() => db.categories.toArray(), []) ?? [];
-  const assets = useLiveQuery(() => db.assets.toArray(), []) ?? [];
 
+  const { accounts, categories, assets } = useData();
+  const saving = useRef(false);
   const [name, setName] = useState(rec?.name ?? '');
   const [type, setType] = useState<TxType>(rec?.type ?? 'gasto');
   const [amountText, setAmountText] = useState(rec ? centsToInput(rec.amount) : '');
   const [amountToText, setAmountToText] = useState(rec?.amountTo ? centsToInput(rec.amountTo) : '');
-  const [accountId, setAccountId] = useState(rec?.accountId ?? '');
+  const [accountId, setAccountId] = useState(rec?.accountId ?? defaultAccountId(accounts));
   const [toAccountId, setToAccountId] = useState(rec?.toAccountId ?? '');
   const [categoryId, setCategoryId] = useState(rec?.categoryId ?? '');
   const [assetId, setAssetId] = useState(rec?.assetId ?? '');
@@ -34,8 +31,6 @@ function RecurrentForm({ rec, onClose }: { rec?: Recurrent; onClose: () => void 
   const [startDate, setStartDate] = useState(rec?.startDate ?? todayISO());
   const [error, setError] = useState('');
 
-  if (!accountId && accounts.length > 0 && !rec) setAccountId(accounts[0].id);
-
   const account = accounts.find((a) => a.id === accountId);
   const toAccount = accounts.find((a) => a.id === toAccountId);
   const asset = assets.find((a) => a.id === assetId);
@@ -45,6 +40,7 @@ function RecurrentForm({ rec, onClose }: { rec?: Recurrent; onClose: () => void 
   const catOptions = categories.filter((c) => (type === 'ingreso' ? c.group === 'ingreso' : c.group !== 'ingreso'));
 
   async function save() {
+    if (saving.current) return;
     const amount = parseAmount(amountText);
     if (!name.trim()) return setError('Ponle nombre (Netflix, Renta…).');
     if (!isFinite(amount) || amount <= 0) return setError('Introduce un importe válido.');
@@ -58,6 +54,7 @@ function RecurrentForm({ rec, onClose }: { rec?: Recurrent; onClose: () => void 
       if (!isFinite(amountTo) || amountTo <= 0) return setError('Indica cuánto llega en la moneda de destino.');
     }
 
+    saving.current = true;
     const data: Recurrent = {
       id: rec?.id ?? uid(),
       name: name.trim(),
@@ -83,26 +80,24 @@ function RecurrentForm({ rec, onClose }: { rec?: Recurrent; onClose: () => void 
 
   async function remove() {
     if (!rec) return;
-    if (!confirm(`¿Eliminar el domiciliado «${rec.name}»? Los movimientos ya registrados se conservan.`)) return;
+    if (!await askConfirm({ title: `¿Eliminar «${rec.name}»?`, body: 'Faro dejará de registrarlo. Los movimientos ya registrados se conservan.', action: 'Eliminar domiciliado' })) return;
     await db.recurrents.delete(rec.id);
     onClose();
   }
 
   return (
     <Modal title={rec ? 'Editar domiciliado' : 'Nuevo domiciliado'} onClose={onClose}>
-      <div className="segmented">
-        {(Object.keys(TYPE_LABELS) as TxType[]).map((t) => (
-          <button key={t} className={type === t ? 'on' : ''} onClick={() => setType(t)}>{TYPE_LABELS[t]}</button>
-        ))}
-      </div>
+      <form noValidate onSubmit={(e) => { e.preventDefault(); save(); }}>
+      <TypePicker value={type} onChange={setType} />
       <label className="field">
         <span>Nombre</span>
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Netflix, Renta, Nómina…" autoFocus={!rec} />
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Netflix, Renta, Nómina…" data-autofocus={rec ? undefined : true} />
       </label>
       <div className="grid2">
         <label className="field">
           <span>Importe {account ? `(${account.currency})` : ''}</span>
-          <input inputMode="decimal" value={amountText} onChange={(e) => setAmountText(e.target.value)} placeholder="0,00" />
+          <input inputMode="decimal" value={amountText} onChange={(e) => setAmountText(e.target.value)} placeholder="0" />
+          <AmountEcho text={amountText} currency={account?.currency} />
         </label>
         <label className="field">
           <span>{type === 'ingreso' ? 'A la cuenta' : 'Desde la cuenta'}</span>
@@ -143,7 +138,8 @@ function RecurrentForm({ rec, onClose }: { rec?: Recurrent; onClose: () => void 
       {crossCurrency && (
         <label className="field">
           <span>Llega al destino ({type === 'inversion' ? asset?.currency : toAccount?.currency})</span>
-          <input inputMode="decimal" value={amountToText} onChange={(e) => setAmountToText(e.target.value)} placeholder="0,00" />
+          <input inputMode="decimal" value={amountToText} onChange={(e) => setAmountToText(e.target.value)} placeholder="0" />
+          <AmountEcho text={amountToText} currency={type === 'inversion' ? asset?.currency : toAccount?.currency} />
         </label>
       )}
       <div className="grid2">
@@ -170,37 +166,36 @@ function RecurrentForm({ rec, onClose }: { rec?: Recurrent; onClose: () => void 
           </label>
         )}
         {freq === 'anual' && (
-          <label className="field">
+          <div className="field">
             <span>Mes y día</span>
-            <div style={{ display: 'flex', gap: 6 }}>
-              <select value={month} onChange={(e) => setMonth(Number(e.target.value))} style={{ flex: 1 }}>
+            <div className="month-day">
+              <select value={month} onChange={(e) => setMonth(Number(e.target.value))} aria-label="Mes">
                 {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
               </select>
-              <input type="number" min={1} max={31} value={day} onChange={(e) => setDay(Number(e.target.value))} style={{ width: 70 }} />
+              <input type="number" min={1} max={31} value={day} onChange={(e) => setDay(Number(e.target.value))} aria-label="Día" />
             </div>
-          </label>
+          </div>
         )}
       </div>
       <label className="field">
         <span>Empieza a partir de</span>
         <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
       </label>
-      <p className="footnote" style={{ marginTop: 0 }}>
+      <p className="footnote">
         Faro registrará este movimiento por ti cuando llegue la fecha (y al abrir la app se pondrá al día con lo pendiente). El asesor te avisará si el saldo no alcanza para los próximos cargos.
       </p>
-      {error && <p style={{ color: 'var(--crit)', fontSize: 13.5 }}>{error}</p>}
-      <div className="btn-row" style={{ marginTop: 6 }}>
-        <button className="btn primary" style={{ flex: 1 }} onClick={save}>{rec ? 'Guardar' : 'Crear domiciliado'}</button>
-        {rec && <button className="btn danger" onClick={remove}>Eliminar</button>}
-        <button className="btn" onClick={onClose}>Cancelar</button>
+      {error && <FormError text={error} />}
+      <div className="actions">
+        {rec && <button type="button" className="btn danger" onClick={remove}>Eliminar</button>}
+        <button type="submit" className="btn primary">{rec ? 'Guardar cambios' : 'Crear domiciliado'}</button>
       </div>
+      </form>
     </Modal>
   );
 }
 
 export function Domiciliados({ onClose }: { onClose: () => void }) {
-  const recs = useLiveQuery(() => db.recurrents.toArray(), []) ?? [];
-  const accounts = useLiveQuery(() => db.accounts.toArray(), []) ?? [];
+  const { recurrents: recs, accounts } = useData();
   const [editing, setEditing] = useState<Recurrent | null>(null);
   const [creating, setCreating] = useState(false);
   const accById = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
@@ -209,35 +204,37 @@ export function Domiciliados({ onClose }: { onClose: () => void }) {
   const sorted = [...recs].sort((a, b) => Number(b.active) - Number(a.active) || a.name.localeCompare(b.name));
 
   return (
-    <Modal title="🔁 Pagos domiciliados" onClose={onClose}>
+    <Modal title="Pagos domiciliados" onClose={onClose}>
       {sorted.length === 0 && (
-        <Empty icon="🪄" text="Domicilia tu renta, la nómina, las suscripciones o tu ahorro mensual y Faro los registrará solo, puntual como un reloj." />
+        <Empty text="Domicilia tu renta, la nómina, las suscripciones o tu ahorro mensual y Faro los registrará por ti en su fecha." />
       )}
       {sorted.map((rec) => {
         const acc = accById.get(rec.accountId);
         const next = rec.active ? nextOccurrence(rec, rec.lastPosted && rec.lastPosted >= today ? rec.lastPosted : today) : null;
         return (
           <div className="up-row" key={rec.id}>
-            <button className="up-date" style={{ border: 'none', cursor: 'pointer' }} onClick={() => setEditing(rec)} aria-label={`Editar ${rec.name}`}>
-              {next ? (<><b>{Number(next.slice(8, 10))}</b>{MONTHS[Number(next.slice(5, 7)) - 1].slice(0, 3).toLowerCase()}</>) : '⏸'}
+            <button className="up-open" onClick={() => setEditing(rec)} aria-label={`Editar ${rec.name}`}>
+              <span className="up-date">
+                {next ? (<><b>{Number(next.slice(8, 10))}</b>{MONTHS[Number(next.slice(5, 7)) - 1].slice(0, 3).toLowerCase()}</>) : '—'}
+              </span>
+              <span className="up-mid">
+                <span className="t">{rec.name}</span>
+                <span className="s">{rec.type === 'ingreso' ? '+' : ''}{fmt(rec.amount, { currency: acc?.currency })} · {scheduleLabel(rec)}</span>
+                <span className="s">{acc?.name ?? '¿?'}</span>
+              </span>
             </button>
-            <button className="up-mid" style={{ border: 'none', background: 'transparent', textAlign: 'left', cursor: 'pointer', padding: 0 }} onClick={() => setEditing(rec)}>
-              <div className="t">{rec.name}</div>
-              <div className="s">{scheduleLabel(rec)} · {acc?.name ?? '¿?'}</div>
-            </button>
-            <span className="up-amt">{rec.type === 'ingreso' ? '+' : ''}{fmt(rec.amount, { currency: acc?.currency })}</span>
             <button
-              className={`chip ${rec.active ? 'on' : ''}`}
+              className="switch"
+              role="switch"
+              aria-checked={rec.active}
+              aria-label={`${rec.name} activo`}
               onClick={() => db.recurrents.update(rec.id, { active: !rec.active })}
-              title={rec.active ? 'Pausar' : 'Reanudar'}
-            >
-              {rec.active ? 'Activo' : 'Pausado'}
-            </button>
+            />
           </div>
         );
       })}
-      <div className="btn-row" style={{ marginTop: 14 }}>
-        <button className="btn primary" onClick={() => setCreating(true)}>＋ Nuevo domiciliado</button>
+      <div className="actions">
+        <button className="btn primary" onClick={() => setCreating(true)}>Nuevo domiciliado</button>
       </div>
 
       {creating && <RecurrentForm onClose={() => setCreating(false)} />}

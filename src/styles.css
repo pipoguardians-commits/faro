@@ -156,7 +156,7 @@ main, .panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; 
 }
 .card > h2 { margin-bottom: 8px; }
 /* Las filas no suman su relleno al de la tarjeta: el margen interior es igual arriba y abajo. */
-.card > :is(.plan-row, .goal-row, .up-row, .insight):last-child { padding-bottom: 0; }
+.card:not(.list) > :is(.plan-row, .goal-row, .up-row, .insight):last-child { padding-bottom: 0; }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: -8px 0 4px; }
 .subtle { color: var(--muted); font-size: var(--t-sm); }
 .card > .subtle + .progress { margin-top: 12px; }
@@ -436,7 +436,10 @@ p.footnote { margin-top: 12px; }
   .card { padding: 24px; }
   .card.list { padding: 0; }
   .readout.card, .tile { padding: 16px 24px; }
-  .hero { grid-template-columns: minmax(0, 1fr) 360px; align-items: center; padding: 32px; }
+  /* Las acciones van al lado del saldo solo si el importe entero cabe en su línea; si no, bajan. */
+  .hero { display: flex; flex-wrap: wrap; align-items: center; padding: 32px; }
+  .hero > :first-child { flex: 1 1 auto; min-width: 0; }
+  .hero-actions { flex: 0 1 360px; }
 }
 
 @media (hover: hover) {

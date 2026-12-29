@@ -81,6 +81,35 @@ test('los importes de nueve cifras caben a 320 px', async () => {
   }
 });
 
+test('en escritorio el saldo no se parte, sea cual sea el importe', async () => {
+  const page = await openDemo({ width: 960 });
+  for (const amount of ['0', '1000000', '122000000']) {
+    if (amount !== '0') {
+      await page.locator('.hero').getByRole('button', { name: 'Ingreso' }).click();
+      await page.getByLabel(/^Importe/).fill(amount);
+      await page.getByRole('button', { name: 'Nómina', exact: true }).click();
+      await page.getByRole('button', { name: 'Guardar ingreso' }).click();
+      await page.getByRole('dialog').waitFor({ state: 'detached' });
+    }
+    for (const width of [960, 1024, 1100, 1280, 1440]) {
+      await page.setViewportSize({ width, height: 780 });
+      const lines = await page.locator('.big-balance').evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+      });
+      assert.equal(lines, 1, `${await page.locator('.big-balance').textContent()} a ${width} px`);
+    }
+  }
+});
+
+test('la última señal del asesor conserva su margen dentro de la tarjeta', async () => {
+  const page = await openDemo({ tab: '#asesor' });
+  const pads = await page.locator('.card.list > .insight:last-child').evaluateAll((els) => els.map((el) => getComputedStyle(el).paddingBottom));
+  assert.ok(pads.length > 0);
+  assert.deepEqual([...new Set(pads)], ['16px']);
+});
+
 for (const colorScheme of ['light', 'dark']) {
   test(`el texto alcanza un contraste de 4,5:1 (${colorScheme})`, async () => {
     const page = await openDemo({ colorScheme });

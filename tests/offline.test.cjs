@@ -29,7 +29,7 @@ const desde211 = { skip: !fs.existsSync(SW_211) && 'sin el service worker de la 
 
 let server, browser, context, url;
 // (rutaRelativa) => código HTTP de error, 'corte' (a media descarga), 'red' (sin respuesta),
-// 'cuelgue' (no contesta nunca) o undefined para servir normal
+// 'cuelgue' (no contesta nunca), 'html' (200 con una página en lugar del archivo) o undefined para servir normal
 let failWith;
 let release; // '' o '-B': la misma app con otros nombres en assets/, como una versión nueva en Pages
 let swSource; // () => código de sw.js
@@ -47,6 +47,7 @@ beforeEach(async () => {
     const error = failWith(rel);
     if (error === 'cuelgue') return;
     if (error === 'red') return req.socket.destroy();
+    if (error === 'html') return res.writeHead(200, { 'Content-Type': 'text/html' }).end('<h1>Vuelve más tarde</h1>');
     if (typeof error === 'number' || !pathname.startsWith('/faro/') || !fs.existsSync(file)) {
       res.writeHead(typeof error === 'number' ? error : 404, { 'Content-Type': 'text/html' });
       return res.end('<h1>Error del servidor</h1>');
@@ -172,7 +173,7 @@ test('al activarse solo borra cachés antiguas de Faro', async () => {
   assert.equal(await page.evaluate(async () => (await caches.match('/dato', { cacheName: 'otra-app-v1' })).text()), 'otra-app-v1');
 });
 
-for (const failure of [404, 503, 'red', 'corte']) {
+for (const failure of [404, 503, 'red', 'corte', 'html']) {
   for (const type of ['js', 'css']) {
     test(`una versión nueva cuyo ${type} falla (${failure}) no sustituye a la última completa`, async () => {
       await installed();
@@ -204,7 +205,7 @@ test('si se corta la conexión entre la página y sus archivos, sin conexión ab
   assert.equal(await releaseOf(await assertAppOpens()), '');
 });
 
-for (const failure of [404, 500, 503, 'red', 'corte']) {
+for (const failure of [404, 500, 503, 'red', 'corte', 'html']) {
   test(`si la página falla (${failure}) abre la última versión completa`, async () => {
     await installed();
     failWith = (rel) => (rel === 'index.html' ? failure : undefined);
@@ -240,11 +241,27 @@ test('sin espacio para guardar la versión nueva, funciona en línea y conserva 
   assert.equal(await releaseOf(await assertAppOpens()), '');
 });
 
-test('con el almacenamiento de cachés bloqueado, la app abre en línea', async () => {
-  const real = swSource();
-  swSource = () => `const no = () => Promise.reject(new DOMException('bloqueado', 'SecurityError'));
-    Object.defineProperty(self, 'caches', { value: { open: no, match: no, keys: no, delete: no } });\n${real}`;
+for (const [how, blocked] of Object.entries({
+  'rechaza las promesas': '{ value: { open: no, match: no, keys: no, delete: no } }',
+  'lanza al leerlo': '{ get() { throw error; } }',
+})) {
+  test(`con el almacenamiento de cachés bloqueado (${how}), la app abre en línea`, async () => {
+    const real = swSource();
+    swSource = () => `const error = new DOMException('bloqueado', 'SecurityError');
+      const no = () => Promise.reject(error);
+      Object.defineProperty(self, 'caches', ${blocked});\n${real}`;
+    await installed();
+    await assertAppOpens();
+  });
+}
+
+test('una página servida en lugar de los archivos no estropea la copia guardada', async () => {
   await installed();
+  failWith = (rel) => (rel.startsWith('assets/') ? 'html' : undefined);
+  const page = await assertAppOpens();
+  await page.waitForLoadState('networkidle');
+  await page.close();
+  goOffline();
   await assertAppOpens();
 });
 

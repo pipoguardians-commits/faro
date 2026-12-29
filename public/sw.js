@@ -15,12 +15,16 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
-      const keys = await caches.keys().catch(() => []);
-      await Promise.all(
-        keys
-          .filter((k) => CACHES_DE_FARO.test(k) && k !== SHELL_CACHE && k !== ASSET_CACHE)
-          .map((k) => caches.delete(k))
-      );
+      try {
+        const keys = await caches.keys();
+        await Promise.all(
+          keys
+            .filter((k) => CACHES_DE_FARO.test(k) && k !== SHELL_CACHE && k !== ASSET_CACHE)
+            .map((k) => caches.delete(k))
+        );
+      } catch {
+        // Almacenamiento bloqueado: no hay nada que limpiar.
+      }
       await self.clients.claim();
     })()
   );
@@ -46,9 +50,16 @@ async function archivosPendientes(html) {
   return [...new Set(urls.filter((_, i) => !guardados[i]))];
 }
 
+/* Un 200 con una página de error en lugar del archivo tampoco sirve. */
+const esArchivo = (res) => res.ok && !/^text\/html/i.test(res.headers.get('Content-Type') || '');
+
+async function guardarArchivo(clave, res) {
+  await (await caches.open(ASSET_CACHE)).put(clave, res);
+}
+
 async function descargar(url) {
   const res = await fetch(url);
-  if (!res.ok) throw new Error(`${res.status} ${url}`);
+  if (!esArchivo(res)) throw new Error(`${res.status} ${url}`);
   const copia = res.clone();
   await res.arrayBuffer(); // falla si la descarga se corta a la mitad
   return [url, copia];
@@ -67,8 +78,7 @@ async function traerVersion(peticion, opciones) {
     const copia = pagina.clone();
     const descargas = await Promise.all((await archivosPendientes(await pagina.clone().text())).map(descargar));
     try {
-      const assets = await caches.open(ASSET_CACHE);
-      await Promise.all(descargas.map(([url, res]) => assets.put(url, res)));
+      await Promise.all(descargas.map(([url, res]) => guardarArchivo(url, res)));
       const shell = await caches.open(SHELL_CACHE);
       await shell.put('index.html', copia); // relativo al ámbito del SW
     } catch {
@@ -125,10 +135,7 @@ self.addEventListener('fetch', (event) => {
       const cached = await leer(ASSET_CACHE, req);
       const network = fetch(req)
         .then((res) => {
-          if (res.ok) {
-            const copia = res.clone();
-            caches.open(ASSET_CACHE).then((cache) => cache.put(req, copia)).catch(() => undefined);
-          }
+          if (esArchivo(res)) guardarArchivo(req, res.clone()).catch(() => undefined);
           return res;
         })
         .catch(() => undefined);

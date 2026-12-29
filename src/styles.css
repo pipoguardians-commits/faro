@@ -362,6 +362,7 @@ p.footnote { margin-top: 12px; }
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   position: fixed; inset: auto 0 var(--covered, 0px); width: 100%; max-width: none; max-height: min(92dvh, var(--visible, 100dvh) - 8px); margin: 0; padding: 0; border: none;
   overflow-y: auto; overscroll-behavior: contain;
+  scroll-padding: 80px 0 calc(92px + var(--safe-bottom)); /* el campo enfocado no queda bajo la cabecera ni los botones */
   background: var(--surface); color: var(--ink); border-radius: 24px 24px 0 0;
 }
 .sheet::backdrop { background: rgba(5, 12, 22, 0.55); }
@@ -381,6 +382,7 @@ p.footnote { margin-top: 12px; }
 
 /* Poca altura (celular en horizontal): cabecera y botones se desplazan con el formulario, no lo tapan. */
 @media (max-height: 480px) {
+  .sheet { scroll-padding: 8px 0; }
   .sheet-head, .actions { position: static; }
 }
 
@@ -433,7 +435,7 @@ p.footnote { margin-top: 12px; }
 
 /* ---------- Tableta y escritorio ---------- */
 @media (min-width: 700px) {
-  .sheet { --safe-bottom: 0px; inset: 0 0 var(--covered, 0px); margin: auto; width: 540px; height: fit-content; max-height: min(88dvh, var(--visible, 100dvh) - 8px); border-radius: 24px; box-shadow: var(--shadow-lg); }
+  .sheet { --safe-bottom: 0px; inset: var(--top, 0px) 0 var(--covered, 0px); margin: auto; width: 540px; height: fit-content; max-height: min(88dvh, var(--visible, 100dvh) - 8px); border-radius: 24px; box-shadow: var(--shadow-lg); }
   .topbar { max-width: 680px; margin: 0 auto; }
 }
 @media (min-width: 960px) {
@@ -457,7 +459,7 @@ p.footnote { margin-top: 12px; }
   /* Panel a dos columnas, respetando el orden que elija el usuario */
   .panel { display: block; columns: 2; column-gap: 16px; }
   .panel > * { break-inside: avoid; margin-bottom: 16px; }
-  .panel > .mod-hero, .panel > .install, .panel > .welcome, .panel > .month-nav, .panel > .panel-foot { column-span: all; }
+  .panel > .mod-hero, .panel > .install:has(+ .welcome), .panel > .welcome, .panel > .month-nav, .panel > .panel-foot { column-span: all; }
   .panel > .panel-foot { padding-top: 8px; }
   .card { padding: 24px; }
   .card.list { padding: 0; }

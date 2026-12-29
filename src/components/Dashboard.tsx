@@ -285,13 +285,17 @@ export function Dashboard({ month, setMonth, goTo, openTx, openDomis }: {
       </div>
     </section>
   );
+  // En iPhone y iPad, cómo instalarla: sin quitar de la vista el saldo, las acciones ni el resumen.
+  const install = <InstalarIOS dismissable />;
+  const shown = (id: string) => layout.some((p) => p.id === id && !p.hidden);
+  const installAfter = txs.length > 0 && shown('tiles') ? 'tiles' : shown('hero') ? 'hero' : null;
   const monthNav = <MonthNav month={month} setMonth={setMonth} />;
 
   return (
     <div className="panel">
-      <InstalarIOS dismissable />
       {!heroFirst && welcome}
       {!heroFirst && monthNav}
+      {!installAfter && install}
 
       {layout.map((p, idx) => {
         const def = MODULES.find((m) => m.id === p.id)!;
@@ -313,10 +317,12 @@ export function Dashboard({ month, setMonth, goTo, openTx, openDomis }: {
             </div>
             {idx === 0 && heroFirst && (
               <>
+                {installAfter === 'hero' && install}
                 {welcome}
                 {monthNav}
               </>
             )}
+            {p.id === installAfter && !(idx === 0 && heroFirst) && install}
           </Fragment>
         );
       })}

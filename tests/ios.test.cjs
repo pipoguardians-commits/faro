@@ -115,7 +115,7 @@ test('la copia sale por el menú Compartir, completa y sin descarga', async () =
   assert.equal(downloads, 0);
 });
 
-for (const [error, notice] of [['AbortError', 0], ['NotAllowedError', 1]]) {
+for (const [error, notice] of [['AbortError', 0], ['InvalidStateError', 0], ['NotAllowedError', 1]]) {
   test(`si Compartir termina en ${error}, ${notice ? 'lo dice' : 'no molesta'}`, async () => {
     const page = await open({ installed: true, share: error });
     await go(page, '#ajustes');
@@ -149,7 +149,7 @@ const keyboard = (page, height, offsetTop = 0) => page.evaluate(([height, offset
   visualViewport.dispatchEvent(new Event('resize'));
 }, [height, offsetTop]);
 
-for (const [width, height, visible, offsetTop] of [[390, 844, 508, 0], [390, 844, 508, 120], [844, 390, 190, 0], [1024, 768, 400, 0]]) {
+for (const [width, height, visible, offsetTop] of [[390, 844, 508, 0], [390, 844, 508, 120], [844, 390, 190, 0], [1024, 768, 400, 0], [820, 1180, 780, 300]]) {
   test(`el teclado no tapa la hoja (${width}×${height}, desplazada ${offsetTop} px)`, async () => {
     const page = await open({ width, height, installed: true });
     await page.locator('.hero').getByRole('button', { name: 'Registrar gasto' }).click();
@@ -168,6 +168,47 @@ for (const [width, height, visible, offsetTop] of [[390, 844, 508, 0], [390, 844
     await keyboard(page, height);
     const bottom = await page.getByRole('dialog').evaluate((d) => getComputedStyle(d).bottom);
     assert.equal(bottom, '0px', 'al cerrar el teclado vuelve a su sitio');
+  });
+}
+
+for (const [width, height, visible] of [[390, 844, 508], [320, 568, 315], [844, 390, 190]]) {
+  test(`al pasar de un campo a otro con el teclado abierto, ninguno queda tapado (${width}×${height})`, async () => {
+    const page = await open({ width, height, installed: true });
+    await page.locator('.hero').getByRole('button', { name: 'Mover' }).click();
+    await page.getByRole('dialog').waitFor();
+    await keyboard(page, visible);
+    const hidden = await page.evaluate(() => {
+      const fields = [...document.querySelectorAll('dialog input, dialog select')];
+      const out = [];
+      for (const el of [...fields, ...fields.toReversed()]) {
+        el.focus();
+        const r = el.getBoundingClientRect();
+        for (const y of [r.top + 2, r.bottom - 2]) {
+          if (!el.contains(document.elementFromPoint(r.left + r.width / 2, y))) out.push(el.closest('.field').textContent.slice(0, 12));
+        }
+      }
+      return out;
+    });
+    assert.deepEqual(hidden, []);
+  });
+}
+
+for (const [width, height] of [[320, 568], [390, 844]]) {
+  test(`la tarjeta de instalar no quita de la vista el saldo, las acciones ni el resumen (${width}×${height})`, async () => {
+    const page = await open({ width, height });
+    const inView = async (selector) => {
+      const [bottom, bar] = await page.evaluate((s) => [
+        Math.max(...[...document.querySelectorAll(s)].map((el) => el.getBoundingClientRect().bottom)),
+        document.querySelector('.tabbar').getBoundingClientRect().top,
+      ], selector);
+      assert.ok(bottom <= bar, `${selector} acaba en ${bottom} y la barra empieza en ${bar}`);
+    };
+    await install(page).waitFor();
+    await inView('.hero button');
+    await page.getByRole('button', { name: 'Ver con datos de ejemplo' }).click();
+    await page.getByText('Nuevo iPhone').waitFor();
+    await install(page).waitFor();
+    await inView('.hero button, .tile:not(.wide) .value');
   });
 }
 

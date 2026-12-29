@@ -12,8 +12,8 @@ export async function exportBackup(): Promise<void> {
     try {
       await navigator.share({ files: [file] });
     } catch (e) {
-      // AbortError: la persona cerró el menú.
-      if ((e as Error).name !== 'AbortError') showToast('No se pudo compartir la copia. Inténtalo de nuevo.');
+      // AbortError: la persona cerró el menú. InvalidStateError: ya estaba abierto (doble toque).
+      if (!['AbortError', 'InvalidStateError'].includes((e as Error).name)) showToast('No se pudo compartir la copia. Inténtalo de nuevo.');
     }
     return;
   }

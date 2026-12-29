@@ -63,6 +63,7 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
       const keyboard = view.scale < 1.05 && innerHeight - view.height > 100;
       dialog.classList.toggle('with-keyboard', keyboard);
       dialog.style.setProperty('--covered', `${keyboard ? Math.max(0, covered) : 0}px`);
+      dialog.style.setProperty('--top', `${keyboard ? view.offsetTop : 0}px`);
       dialog.style.setProperty('--visible', keyboard ? `${view.height}px` : '100dvh');
       if (keyboard && e?.type === 'resize' && dialog.contains(document.activeElement)) {
         document.activeElement!.scrollIntoView({ block: 'center' });

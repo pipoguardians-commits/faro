@@ -30,8 +30,8 @@ const MODULES: { id: string; label: string }[] = [
   { id: 'cuentas', label: 'Tus cuentas' },
 ];
 
+/** Registrar un gasto es la acción principal y va aparte; estas la acompañan. */
 const QUICK: { type: TxType; icon: IconName }[] = [
-  { type: 'gasto', icon: 'gasto' },
   { type: 'ingreso', icon: 'ingreso' },
   { type: 'transferencia', icon: 'mover' },
   { type: 'inversion', icon: 'invertir' },
@@ -126,17 +126,22 @@ export function Dashboard({ month, setMonth, goTo, openTx, openDomis }: {
       case 'hero':
         return (
           <section className="hero">
-            <p className="hola">{saludo}. Tu patrimonio es</p>
-            <p className="big-balance">{fmt(patrimonio, { compact: true })}</p>
-            <p className="sub">
-              {fmt(net, { compact: true })} en cuentas · {fmt(portfolio, { compact: true })} en inversiones
-            </p>
-            <div className="quick-row">
-              {QUICK.map((q) => (
-                <button key={q.type} className="quick" onClick={() => openTx(q.type)}>
-                  <span className="qi"><Icon name={q.icon} /></span>{TYPE_LABELS[q.type]}
-                </button>
-              ))}
+            <div>
+              <p className="hola">{saludo}. Tu patrimonio es</p>
+              <p className="big-balance">{fmt(patrimonio, { compact: true })}</p>
+              <p className="sub">
+                {fmt(net, { compact: true })} en cuentas · {fmt(portfolio, { compact: true })} en inversiones
+              </p>
+            </div>
+            <div className="hero-actions">
+              <button className="btn lamp" onClick={() => openTx('gasto')}><Icon name="gasto" size={20} />Registrar gasto</button>
+              <div className="quick-row">
+                {QUICK.map((q) => (
+                  <button key={q.type} className="quick" onClick={() => openTx(q.type)}>
+                    <Icon name={q.icon} size={16} />{TYPE_LABELS[q.type]}
+                  </button>
+                ))}
+              </div>
             </div>
           </section>
         );

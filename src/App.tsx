@@ -4,6 +4,7 @@ import type { TxType } from './types';
 import { monthKey } from './lib/dates';
 import { DataContext, readAll, type FaroData } from './lib/data';
 import { showToast } from './lib/feedback';
+import { toggleTheme, useTheme } from './lib/theme';
 import { setCurrency } from './lib/money';
 import { postDueRecurrents } from './lib/recurrents';
 import { syncAdvisor } from './advisor/rules';
@@ -60,6 +61,7 @@ function dataStamp({ txs, budgets, assets, accounts, recurrents }: FaroData): st
 
 export default function App() {
   const [tab, setTab] = useTab();
+  const theme = useTheme();
   const [month, setMonth] = useState(monthKey());
   const [newTx, setNewTx] = useState<TxType | null>(null);
   const [showDomis, setShowDomis] = useState(false);
@@ -93,14 +95,22 @@ export default function App() {
 
   const badge = unread > 0 && <span className="badge">{unread}<span className="sr-only"> avisos sin leer</span></span>;
 
+  const themeLabel = theme === 'dark' ? 'Cambiar a tema claro' : 'Cambiar a tema oscuro';
+  const themeBtn = (
+    <button className="icon-btn theme-btn" onClick={toggleTheme} aria-label={themeLabel} title={themeLabel}>
+      <Icon name={theme === 'dark' ? 'sol' : 'luna'} />
+    </button>
+  );
+
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand"><Marca />Faro</div>
+        <div className="brand"><Marca /><span>Faro</span></div>
         <div className="topbar-actions">
           <button className="pill-btn" aria-current={tab === 'asesor' ? 'page' : undefined} onClick={() => setTab('asesor')}>
             <Icon name="asesor" size={20} />Asesor{badge}
           </button>
+          {themeBtn}
           <button className="icon-btn" aria-current={tab === 'ajustes' ? 'page' : undefined} onClick={() => setTab('ajustes')} aria-label="Ajustes">
             <Icon name="ajustes" />
           </button>
@@ -109,6 +119,7 @@ export default function App() {
 
       <nav className="tabbar" aria-label="Principal">
         <div className="brand"><Marca />Faro</div>
+        {themeBtn}
         <button className="tab-add" onClick={() => setNewTx('gasto')} aria-label="Nuevo movimiento">
           <Icon name="mas" size={26} /><span>Nuevo movimiento</span>
         </button>

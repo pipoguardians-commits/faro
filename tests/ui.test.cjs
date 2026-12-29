@@ -81,6 +81,19 @@ test('los importes de nueve cifras caben a 320 px', async () => {
   }
 });
 
+for (const [width, height] of [[320, 568], [390, 844]]) {
+  test(`el saldo, las acciones y el resumen del mes se ven sin desplazarse (${width}×${height})`, async () => {
+    const page = await openDemo({ width });
+    await page.setViewportSize({ width, height });
+    const [seen, bar] = await page.evaluate(() => [
+      Math.max(...[...document.querySelectorAll('.hero button, .tile:not(.wide) .value')].map((el) => el.getBoundingClientRect().bottom)),
+      document.querySelector('.tabbar').getBoundingClientRect().top,
+    ]);
+    assert.ok(seen <= bar, `el resumen acaba en ${seen} px y la barra empieza en ${bar} px`);
+    for (const el of await page.locator('.hero button').all()) assert.ok((await el.boundingBox()).height >= 44);
+  });
+}
+
 test('en escritorio el saldo no se parte, sea cual sea el importe', async () => {
   const page = await openDemo({ width: 960 });
   for (const amount of ['0', '1000000', '122000000']) {

@@ -40,7 +40,7 @@
   --t-md: 16px;               /* texto, filas y títulos de tarjeta */
   --t-lg: 20px;               /* título de pantalla y cifras secundarias */
   --t-2xl: 32px;              /* importe que se escribe */
-  --t-display: clamp(40px, 12vw, 56px); /* el saldo, y nada más */
+  --t-display: clamp(36px, 11vw, 48px); /* el saldo, y nada más; 56 px en escritorio */
   --bar: 72px;                /* alto de la navegación inferior */
 }
 @media (prefers-color-scheme: dark) {
@@ -175,7 +175,7 @@ p.footnote { margin-top: 12px; }
 
 /* ---------- Portada: el haz del faro sobre el mar de noche ---------- */
 .hero {
-  position: relative; overflow: hidden; display: grid; gap: 24px; border-radius: 24px; padding: 24px 16px 16px; color: #fff;
+  position: relative; overflow: hidden; display: grid; gap: 16px; border-radius: 24px; padding: 16px; color: #fff;
   background:
     conic-gradient(from 238deg at 100% 0%, transparent 0deg, rgba(255, 200, 97, 0.18) 10deg, rgba(255, 200, 97, 0.06) 22deg, transparent 32deg),
     linear-gradient(160deg, var(--night), #174a90);
@@ -183,14 +183,14 @@ p.footnote { margin-top: 12px; }
 }
 .hero .hola, .hero .sub { font-size: var(--t-sm); color: #e8f0fb; }
 .hero .big-balance {
-  margin: 4px 0; font-size: var(--t-display); font-weight: 800; letter-spacing: -0.035em; line-height: 1.1;
+  font-size: var(--t-display); font-weight: 800; letter-spacing: -0.035em; line-height: 1.1;
   font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
 }
 .hero-actions { display: grid; gap: 8px; }
 .btn.lamp { min-height: 48px; background: var(--amber); color: var(--night); }
 .quick-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .quick {
-  display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 64px; border-radius: 16px;
+  display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 44px; border-radius: 999px;
   font-size: var(--t-sm); font-weight: 600; background: rgba(255, 255, 255, 0.1); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
 }
 .hero :focus-visible { outline-color: var(--amber); }
@@ -406,6 +406,11 @@ p.footnote { margin-top: 12px; }
 .toast span { flex: 1; padding: 8px 0; }
 .toast button { min-width: 44px; min-height: 44px; padding: 0 12px; display: grid; place-items: center; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 
+/* ---------- Celulares muy angostos: el resumen del mes debe asomar sin desplazarse ---------- */
+@media (max-width: 359.98px) {
+  main, .panel { gap: 12px; }
+}
+
 /* ---------- Tableta y escritorio ---------- */
 @media (min-width: 700px) {
   .sheet { inset: 0; margin: auto; width: 540px; height: fit-content; max-height: 88dvh; border-radius: 24px; box-shadow: var(--shadow-lg); }
@@ -437,7 +442,8 @@ p.footnote { margin-top: 12px; }
   .card.list { padding: 0; }
   .readout.card, .tile { padding: 16px 24px; }
   /* Las acciones van al lado del saldo solo si el importe entero cabe en su línea; si no, bajan. */
-  .hero { display: flex; flex-wrap: wrap; align-items: center; padding: 32px; }
+  :root { --t-display: 56px; }
+  .hero { display: flex; flex-wrap: wrap; gap: 24px; align-items: center; padding: 32px; }
   .hero > :first-child { flex: 1 1 auto; min-width: 0; }
   .hero-actions { flex: 0 1 360px; }
 }

@@ -138,7 +138,7 @@ export function Dashboard({ month, setMonth, goTo, openTx, openDomis }: {
               <div className="quick-row">
                 {QUICK.map((q) => (
                   <button key={q.type} className="quick" onClick={() => openTx(q.type)}>
-                    <Icon name={q.icon} size={20} />{TYPE_LABELS[q.type]}
+                    <Icon name={q.icon} size={16} />{TYPE_LABELS[q.type]}
                   </button>
                 ))}
               </div>

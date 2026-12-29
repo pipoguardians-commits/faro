@@ -1,41 +1,115 @@
 /* Service worker de Faro: caché de la app + notificaciones + revisión periódica. */
 const SHELL_CACHE = 'faro-shell-v1';
 const ASSET_CACHE = 'faro-assets-v1';
+// El origen se comparte con otros sitios de GitHub Pages: solo estas cachés son de Faro.
+const CACHES_DE_FARO = /^faro-(shell|assets)-v\d+$/;
+// Con una copia completa guardada, lo que se espera a la red antes de abrirla.
+const ESPERA_MS = 4000;
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   // Si la descarga previa falla, el SW se instala igual y el caché se llena con el uso.
-  event.waitUntil(precargarApp().catch(() => undefined));
+  event.waitUntil(traerVersion('index.html', { cache: 'no-cache' }));
 });
-
-/* Guarda index.html y los archivos que enlaza, para abrir sin conexión desde la primera visita. */
-async function precargarApp() {
-  const page = await fetch('index.html', { cache: 'no-cache' });
-  if (!page.ok) return;
-  const html = await page.clone().text();
-  const urls = [...html.matchAll(/\b(?:src|href)="([^"]+)"/g)]
-    .map((m) => new URL(m[1], page.url).href)
-    .filter((u) => u.startsWith(self.registration.scope));
-  const assets = await caches.open(ASSET_CACHE);
-  await assets.addAll([...new Set(urls)]);
-  // Al final: la página solo se guarda si ya están todos sus archivos.
-  const shell = await caches.open(SHELL_CACHE);
-  await shell.put('index.html', page);
-}
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     (async () => {
-      const keys = await caches.keys();
-      await Promise.all(
-        keys
-          .filter((k) => k !== SHELL_CACHE && k !== ASSET_CACHE)
-          .map((k) => caches.delete(k))
-      );
+      try {
+        const keys = await caches.keys();
+        await Promise.all(
+          keys
+            .filter((k) => CACHES_DE_FARO.test(k) && k !== SHELL_CACHE && k !== ASSET_CACHE)
+            .map((k) => caches.delete(k))
+        );
+      } catch {
+        // Almacenamiento bloqueado: no hay nada que limpiar.
+      }
       await self.clients.claim();
     })()
   );
 });
+
+/* Lee de una caché; si el almacenamiento falla es como si no hubiera nada guardado. */
+async function leer(nombre, clave) {
+  try {
+    return await (await caches.open(nombre)).match(clave, { ignoreVary: true });
+  } catch {
+    return undefined;
+  }
+}
+
+/* Los archivos de Faro que enlaza una página y que aún no están guardados. */
+async function archivosPendientes(html) {
+  const scope = self.registration.scope;
+  const urls = [...html.matchAll(/\b(?:src|href)="([^"]+)"/g)]
+    .map((m) => new URL(m[1], scope).href)
+    .filter((u) => u.startsWith(scope));
+  if (!urls.some((u) => u.endsWith('.js'))) throw new Error('No es la página de Faro');
+  const guardados = await Promise.all(urls.map((u) => leer(ASSET_CACHE, u)));
+  return [...new Set(urls.filter((_, i) => !guardados[i]))];
+}
+
+/* Un 200 con una página de error en lugar del archivo tampoco sirve. */
+const esArchivo = (res) => res.ok && !/^text\/html/i.test(res.headers.get('Content-Type') || '');
+
+async function guardarArchivo(clave, res) {
+  await (await caches.open(ASSET_CACHE)).put(clave, res);
+}
+
+async function descargar(url) {
+  const res = await fetch(url);
+  if (!esArchivo(res)) throw new Error(`${res.status} ${url}`);
+  const copia = res.clone();
+  await res.arrayBuffer(); // falla si la descarga se corta a la mitad
+  return [url, copia];
+}
+
+/*
+ * Trae la página y los archivos que le falten. Solo cuando están todos se guarda, y la página va al
+ * final: hasta ese momento, sin conexión se sigue abriendo la versión anterior completa.
+ */
+async function traerVersion(peticion, opciones) {
+  let pagina;
+  try {
+    pagina = await fetch(peticion, opciones);
+    // Una redirección la sigue el navegador; un 4xx o 5xx no sirve si hay copia guardada.
+    if (!pagina.ok) return { pagina, completa: pagina.type === 'opaqueredirect' };
+    const copia = pagina.clone();
+    const descargas = await Promise.all((await archivosPendientes(await pagina.clone().text())).map(descargar));
+    try {
+      await Promise.all(descargas.map(([url, res]) => guardarArchivo(url, res)));
+      const shell = await caches.open(SHELL_CACHE);
+      await shell.put('index.html', copia); // relativo al ámbito del SW
+    } catch {
+      // Sin espacio o con el almacenamiento bloqueado: en línea funciona y lo guardado no cambia.
+    }
+    return { pagina, completa: true };
+  } catch {
+    return { pagina, completa: false };
+  }
+}
+
+/* La página guardada, solo si también lo están todos sus archivos. */
+async function versionGuardada() {
+  try {
+    const pagina = await leer(SHELL_CACHE, 'index.html');
+    const pendientes = await archivosPendientes(await pagina.clone().text());
+    return pendientes.length ? undefined : pagina;
+  } catch {
+    return undefined;
+  }
+}
+
+/* Red primero; si falla, tarda o llega incompleta, la última versión completa. */
+async function abrirApp(red) {
+  const nueva = await Promise.race([red, new Promise((r) => setTimeout(r, ESPERA_MS))]);
+  if (nueva && nueva.completa) return nueva.pagina;
+  const guardada = await versionGuardada();
+  if (guardada) return guardada;
+  const { pagina } = await red;
+  return pagina || (await leer(SHELL_CACHE, 'index.html')) || Response.error();
+}
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
@@ -44,32 +118,24 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   if (req.mode === 'navigate') {
-    // Red primero; si no hay conexión, la copia en caché de la app.
-    event.respondWith(
-      (async () => {
-        try {
-          const fresh = await fetch(req);
-          if (fresh.ok) {
-            const cache = await caches.open(SHELL_CACHE);
-            cache.put('index.html', fresh.clone()); // relativo al ámbito del SW
-          }
-          return fresh;
-        } catch {
-          const cached = await caches.match('index.html');
-          return cached || Response.error();
-        }
-      })()
-    );
+    const scope = self.registration.scope;
+    if ([scope, scope + 'index.html'].includes(url.origin + url.pathname)) {
+      const red = traerVersion(req);
+      event.waitUntil(red); // si se abrió la copia guardada, la nueva se termina de guardar para la próxima vez
+      event.respondWith(abrirApp(red));
+    } else {
+      // Otro archivo abierto en una pestaña: no es la app y no debe ocupar su lugar en la caché.
+      event.respondWith(fetch(req).catch(async () => (await versionGuardada()) || Response.error()));
+    }
     return;
   }
 
   event.respondWith(
     (async () => {
-      const cache = await caches.open(ASSET_CACHE);
-      const cached = await cache.match(req);
+      const cached = await leer(ASSET_CACHE, req);
       const network = fetch(req)
         .then((res) => {
-          if (res.ok) cache.put(req, res.clone());
+          if (esArchivo(res)) guardarArchivo(req, res.clone()).catch(() => undefined);
           return res;
         })
         .catch(() => undefined);

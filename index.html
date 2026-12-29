@@ -10,9 +10,18 @@
     <link rel="manifest" href="/faro/manifest.webmanifest" />
     <link rel="icon" type="image/png" sizes="192x192" href="/faro/icons/icon-192.png" />
     <link rel="apple-touch-icon" href="/faro/icons/icon-192.png" />
+    <script>
+      /* Tema antes de pintar; el resto está en src/lib/theme.ts */
+      (function () {
+        var t;
+        try { t = localStorage.getItem('faro-theme'); } catch (e) {}
+        if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        document.documentElement.dataset.theme = t;
+      })();
+    </script>
     <title>Faro — Finanzas personales</title>
-    <script type="module" crossorigin src="/faro/assets/index-t3rIHL7P.js"></script>
-    <link rel="stylesheet" crossorigin href="/faro/assets/index-Br0E1Avk.css">
+    <script type="module" crossorigin src="/faro/assets/index-zw0_FdEA.js"></script>
+    <link rel="stylesheet" crossorigin href="/faro/assets/index-CIvnEX3C.css">
   </head>
   <body>
     <div id="root"></div>

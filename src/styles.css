@@ -1,6 +1,6 @@
 /* ============================================================
    Faro · azul marino, la luz ámbar del faro y superficies limpias.
-   Móvil primero; barra lateral desde 960 px; claro/oscuro automático.
+   Móvil primero; barra lateral desde 960 px; claro/oscuro según el sistema o el botón de tema.
    Medidas: múltiplos de 8 px, con medio paso de 4. Texto: solo la escala --t-*.
    ============================================================ */
 :root {
@@ -43,36 +43,35 @@
   --t-display: clamp(36px, 11vw, 48px); /* el saldo, y nada más; 56 px en escritorio */
   --bar: 72px;                /* alto de la navegación inferior */
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --bg: #0a1018;
-    --surface: #121b28;
-    --surface-2: #1c2737;
-    --ink: #f1f5fb;
-    --ink2: #bcc8d9;
-    --muted: #93a3b9;
-    --line: #223044;
-    --accent: #2a70d0;
-    --accent-text: #7db3f8;
-    --accent-soft: #17304f;
-    --s1: #4a92f0;
-    --s2: #e8743f;
-    --s3: #2bb583;
-    --s4: #6d7d94;
-    --raised: #35465f;
-    --good: #2bb583;
-    --good-text: #4fd19c;
-    --warn-text: #f5c25a;
-    --warn-soft: #36290f;
-    --crit: #f07c7c;
-    --crit-soft: #3a1b1e;
-    --glass: rgba(18, 27, 40, 0.88);
-    --glass-bg: rgba(10, 16, 24, 0.88);
-    --ambient: rgba(74, 146, 240, 0.1);
-    --shadow: none;
-    --shadow-lg: 0 16px 48px rgba(0, 0, 0, 0.6);
-  }
+/* index.html y src/lib/theme.ts ponen data-theme: lo elegido con el botón o, si no, el del sistema. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0a1018;
+  --surface: #121b28;
+  --surface-2: #1c2737;
+  --ink: #f1f5fb;
+  --ink2: #bcc8d9;
+  --muted: #93a3b9;
+  --line: #223044;
+  --accent: #2a70d0;
+  --accent-text: #7db3f8;
+  --accent-soft: #17304f;
+  --s1: #4a92f0;
+  --s2: #e8743f;
+  --s3: #2bb583;
+  --s4: #6d7d94;
+  --raised: #35465f;
+  --good: #2bb583;
+  --good-text: #4fd19c;
+  --warn-text: #f5c25a;
+  --warn-soft: #36290f;
+  --crit: #f07c7c;
+  --crit-soft: #3a1b1e;
+  --glass: rgba(18, 27, 40, 0.88);
+  --glass-bg: rgba(10, 16, 24, 0.88);
+  --ambient: rgba(74, 146, 240, 0.1);
+  --shadow: none;
+  --shadow-lg: 0 16px 48px rgba(0, 0, 0, 0.6);
 }
 
 * { box-sizing: border-box; }
@@ -134,7 +133,7 @@ dialog:focus-visible { outline: none; }
   height: calc(var(--bar) + env(safe-area-inset-bottom)); padding: 0 8px env(safe-area-inset-bottom);
   background: var(--surface); border-top: 1px solid var(--line);
 }
-.tabbar .brand, .tab.tab-asesor, .tab.tab-ajustes, .tab-add span { display: none; }
+.tabbar .brand, .tab.tab-asesor, .tab.tab-ajustes, .tab-add span, .tabbar .theme-btn { display: none; }
 .tab {
   display: grid; justify-items: center; gap: 4px; height: 56px; align-content: center; border-radius: 12px;
   font-size: var(--t-xs); font-weight: 600; color: var(--muted);
@@ -406,6 +405,11 @@ p.footnote { margin-top: 12px; }
 .toast span { flex: 1; padding: 8px 0; }
 .toast button { min-width: 44px; min-height: 44px; padding: 0 12px; display: grid; place-items: center; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 
+/* ---------- Celulares angostos: el nombre deja sitio a los tres botones; queda la marca ---------- */
+@media (max-width: 379.98px) {
+  .topbar .brand span { display: none; }
+}
+
 /* ---------- Celulares muy angostos: el resumen del mes debe asomar sin desplazarse ---------- */
 @media (max-width: 359.98px) {
   main, .panel { gap: 12px; }
@@ -426,6 +430,7 @@ p.footnote { margin-top: 12px; }
   main:has(.panel) { max-width: 1120px; }
   .tabbar { inset: 0 auto 0 0; width: 240px; height: auto; display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 24px 16px; border-top: none; border-right: 1px solid var(--line); }
   .tabbar .brand { display: flex; padding: 0 12px 24px; }
+  .tabbar .theme-btn { display: grid; position: absolute; top: 20px; right: 16px; }
   .tabbar > button { order: 0; }
   .tab, .tab.tab-asesor, .tab.tab-ajustes { display: flex; align-items: center; justify-content: flex-start; gap: 12px; height: 48px; padding: 0 12px; font-size: var(--t-md); color: var(--ink2); }
   .tab .badge { margin-left: auto; }

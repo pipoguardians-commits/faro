@@ -51,6 +51,26 @@ async function go(page, tab) {
   await page.waitForTimeout(150);
 }
 
+/** Textos con contraste menor de 4,5:1 frente a su fondo. */
+const lowContrast = (page) => page.evaluate(() => {
+  const rgb = (c) => c.match(/[\d.]+/g).map(Number);
+  const lum = ([r, g, b]) => [r, g, b]
+    .map((v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+    .reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const out = [];
+  for (const el of document.querySelectorAll('body *')) {
+    const text = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data).join('');
+    // La portada tiene fondo degradado (se mide aparte, abajo) y los controles desactivados están exentos.
+    if (!/[\p{L}\d]/u.test(text) || !el.checkVisibility() || el.closest('.hero, :disabled, option')) continue;
+    let bg = el;
+    while (bg && (rgb(getComputedStyle(bg).backgroundColor)[3] ?? 1) < 1) bg = bg.parentElement;
+    const [a, b] = [lum(rgb(getComputedStyle(el).color)), lum(rgb(getComputedStyle(bg ?? document.body).backgroundColor))];
+    const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    if (ratio < 4.5) out.push(`${ratio.toFixed(2)} «${text.slice(0, 30)}»`);
+  }
+  return out;
+});
+
 for (const width of [320, 360, 390, 1280, 1440]) {
   test(`ninguna pantalla se desborda a lo ancho (${width} px)`, async () => {
     const page = await openDemo({ width });
@@ -128,24 +148,7 @@ for (const colorScheme of ['light', 'dark']) {
     const page = await openDemo({ colorScheme });
     for (const tab of TABS) {
       await go(page, tab);
-      const low = await page.evaluate(() => {
-        const rgb = (c) => c.match(/[\d.]+/g).map(Number);
-        const lum = ([r, g, b]) => [r, g, b]
-          .map((v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
-          .reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
-        const out = [];
-        for (const el of document.querySelectorAll('body *')) {
-          const text = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data).join('');
-          // La portada tiene fondo degradado (se mide aparte, abajo) y los controles desactivados están exentos.
-          if (!/[\p{L}\d]/u.test(text) || !el.checkVisibility() || el.closest('.hero, :disabled, option')) continue;
-          let bg = el;
-          while (bg && (rgb(getComputedStyle(bg).backgroundColor)[3] ?? 1) < 1) bg = bg.parentElement;
-          const [a, b] = [lum(rgb(getComputedStyle(el).color)), lum(rgb(getComputedStyle(bg ?? document.body).backgroundColor))];
-          const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-          if (ratio < 4.5) out.push(`${ratio.toFixed(2)} «${text.slice(0, 30)}»`);
-        }
-        return out;
-      });
+      const low = await lowContrast(page);
       assert.deepEqual(low, [], `pantalla ${tab || '#inicio'}`);
     }
   });
@@ -231,6 +234,55 @@ test('la portada pone primero «Registrar gasto» y se maneja con teclado', asyn
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'detached' });
   assert.ok(await main.evaluate((el) => el === document.activeElement), 'el foco vuelve al botón');
+});
+
+for (const [colorScheme, width] of [['light', 320], ['dark', 390], ['light', 1440]]) {
+  test(`el botón de tema alterna, se recuerda y no destella al abrir (sistema ${colorScheme}, ${width} px)`, async () => {
+    const other = colorScheme === 'light' ? 'dark' : 'light';
+    const page = await openDemo({ width, colorScheme });
+    const button = (to) => page.getByRole('button', { name: `Cambiar a tema ${to === 'dark' ? 'oscuro' : 'claro'}` });
+    const look = () => page.evaluate(() => [
+      document.documentElement.dataset.theme, getComputedStyle(document.documentElement).colorScheme,
+      getComputedStyle(document.body).backgroundColor, ...[...document.querySelectorAll('meta[name="theme-color"]')].map((m) => m.content),
+    ]);
+    const LOOK = {
+      light: ['light', 'light', 'rgb(241, 245, 250)', '#f1f5fa', '#f1f5fa'],
+      dark: ['dark', 'dark', 'rgb(10, 16, 24)', '#0a1018', '#0a1018'],
+    };
+    assert.deepEqual(await look(), LOOK[colorScheme], 'por omisión sigue al sistema');
+    const box = await button(other).boundingBox();
+    assert.ok(box.width >= 44 && box.height >= 44);
+
+    await button(other).focus();
+    await page.keyboard.press('Enter');
+    assert.deepEqual(await look(), LOOK[other]);
+    assert.ok(await button(colorScheme).evaluate((el) => el === document.activeElement), 'conserva el foco');
+
+    // Al reabrir, el tema ya está puesto antes de que cargue la app.
+    await page.route('**/*.js', (route) => route.abort());
+    await page.reload();
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), other);
+    await page.unroute('**/*.js');
+    await page.reload();
+    await button(colorScheme).waitFor();
+    assert.deepEqual(await look(), LOOK[other], 'recuerda la elección');
+
+    // Volver al tema del sistema es volver a seguirlo.
+    await button(colorScheme).click();
+    assert.deepEqual(await look(), LOOK[colorScheme]);
+    await page.emulateMedia({ colorScheme: other });
+    await button(colorScheme).waitFor();
+    assert.deepEqual(await look(), LOOK[other]);
+  });
+}
+
+test('el tema elegido con el botón alcanza 4,5:1 aunque el sistema use el otro', async () => {
+  const page = await openDemo({ colorScheme: 'light' });
+  await page.getByRole('button', { name: 'Cambiar a tema oscuro' }).click();
+  for (const tab of TABS) {
+    await go(page, tab);
+    assert.deepEqual(await lowContrast(page), [], `pantalla ${tab || '#inicio'}`);
+  }
 });
 
 test('los diálogos son modales, retienen el foco, cierran con Escape y lo devuelven', async () => {

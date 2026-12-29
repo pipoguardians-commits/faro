@@ -51,7 +51,7 @@ async function go(page, tab) {
   await page.waitForTimeout(150);
 }
 
-for (const width of [320, 360, 1280]) {
+for (const width of [320, 360, 390, 1280, 1440]) {
   test(`ninguna pantalla se desborda a lo ancho (${width} px)`, async () => {
     const page = await openDemo({ width });
     for (const tab of TABS) {
@@ -94,7 +94,7 @@ for (const colorScheme of ['light', 'dark']) {
         const out = [];
         for (const el of document.querySelectorAll('body *')) {
           const text = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data).join('');
-          // La portada tiene fondo degradado y los controles desactivados están exentos.
+          // La portada tiene fondo degradado (se mide aparte, abajo) y los controles desactivados están exentos.
           if (!/[\p{L}\d]/u.test(text) || !el.checkVisibility() || el.closest('.hero, :disabled, option')) continue;
           let bg = el;
           while (bg && (rgb(getComputedStyle(bg).backgroundColor)[3] ?? 1) < 1) bg = bg.parentElement;
@@ -108,6 +108,88 @@ for (const colorScheme of ['light', 'dark']) {
     }
   });
 }
+
+for (const width of [390, 1440]) {
+  test(`la portada alcanza 4,5:1 sobre su degradado real (${width} px)`, async () => {
+    const page = await openDemo({ width });
+    const texts = await page.evaluate(() => [...document.querySelectorAll('.hero p, .hero button')].map((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const { x, y, width: w, height: h } = range.getBoundingClientRect();
+      return { x, y, w, h, color: getComputedStyle(el).color, text: el.textContent };
+    }));
+    assert.equal(texts.length, 7);
+    // Se fotografía el fondo sin el texto y se compara con su píxel menos favorable.
+    await page.addStyleTag({ content: '.hero * { color: transparent !important; }' });
+    const png = (await page.screenshot()).toString('base64');
+    const low = await page.evaluate(async ([src, items]) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${src}`;
+      await img.decode();
+      const ctx = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height }).getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      const lum = (c) => [0, 1, 2].map((i) => c[i] / 255)
+        .map((v) => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+        .reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+      return items.map(({ x, y, w, h, color, text }) => {
+        const ink = lum(color.match(/[\d.]+/g).map(Number));
+        const { data } = ctx.getImageData(x, y, w, h);
+        let worst = 21;
+        for (let i = 0; i < data.length; i += 4) {
+          const bg = lum(data.subarray(i, i + 3));
+          worst = Math.min(worst, (Math.max(ink, bg) + 0.05) / (Math.min(ink, bg) + 0.05));
+        }
+        return [text, worst];
+      }).filter(([, ratio]) => ratio < 4.5);
+    }, [png, texts]);
+    assert.deepEqual(low, []);
+  });
+}
+
+for (const colorScheme of ['light', 'dark']) {
+  test(`el vidrio de las barras conserva el contraste y se puede desactivar (${colorScheme})`, async () => {
+    const page = await openDemo({ width: 390, colorScheme });
+    const bars = () => page.evaluate(() => ['.topbar', '.tabbar'].map((sel) => {
+      const bar = document.querySelector(sel);
+      const cs = getComputedStyle(bar);
+      const rgb = (c) => c.match(/[\d.]+/g).map(Number);
+      const lum = (c) => c.slice(0, 3).map((v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+        .reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+      const [r, g, b, alpha = 1] = rgb(cs.backgroundColor);
+      // Lo peor que puede pasar por debajo: negro o blanco puros.
+      const ratios = [...bar.querySelectorAll('.tab, .brand')].filter((el) => el.checkVisibility()).flatMap((el) => [0, 255].map((under) => {
+        const [x, y] = [lum(rgb(getComputedStyle(el).color)), lum([r, g, b].map((v) => v * alpha + under * (1 - alpha)))];
+        return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+      }));
+      return { alpha, blur: cs.backdropFilter !== 'none', worst: Math.min(...ratios) };
+    }));
+    for (const { alpha, blur, worst } of await bars()) {
+      assert.ok(blur && alpha < 1);
+      assert.ok(worst >= 4.5, `contraste ${worst.toFixed(2)}`);
+    }
+    const cdp = await context.newCDPSession(page);
+    for (const feature of [{ name: 'prefers-reduced-transparency', value: 'reduce' }, { name: 'prefers-contrast', value: 'more' }]) {
+      await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: colorScheme }, feature] });
+      for (const { alpha, blur } of await bars()) assert.ok(!blur && alpha === 1, `${feature.name}: fondo opaco`);
+    }
+  });
+}
+
+test('la portada pone primero «Registrar gasto» y se maneja con teclado', async () => {
+  const page = await openDemo({ width: 390 });
+  assert.deepEqual(await page.locator('.hero button').allTextContents(), ['Registrar gasto', 'Ingreso', 'Mover', 'Invertir']);
+  const main = page.getByRole('button', { name: 'Registrar gasto' });
+  await main.focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  assert.ok(await main.evaluate((el) => el === document.activeElement && getComputedStyle(el).outlineStyle === 'solid'), 'foco visible');
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: 'Nuevo movimiento' });
+  assert.equal(await dialog.getByRole('button', { name: 'Gasto', exact: true }).getAttribute('aria-pressed'), 'true');
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+  assert.ok(await main.evaluate((el) => el === document.activeElement), 'el foco vuelve al botón');
+});
 
 test('los diálogos son modales, retienen el foco, cierran con Escape y lo devuelven', async () => {
   const page = await openDemo({ tab: '#actividad' });

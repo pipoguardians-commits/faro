@@ -59,6 +59,7 @@ src/
   lib/finance.ts      agregados financieros (conscientes de divisa)
   notifications.ts    permisos, service worker, periodic sync
   components/         pantallas + módulos (Dashboard modular, Metas, Domiciliados…)
-public/sw.js          caché offline + notificaciones en segundo plano
-tests/                pruebas en Chromium (interfaz y sin conexión) y del despliegue
+public/sw.js          caché offline + notificaciones en segundo plano; una versión nueva solo sustituye
+                      a la guardada cuando están todos sus archivos
+tests/                pruebas en Chromium (interfaz, sin conexión y estrés) y del despliegue
 ```

@@ -23,26 +23,45 @@ const TYPES = {
   '.webmanifest': 'application/manifest+json',
 };
 
+// Solo está en develop: en la rama publicada, las pruebas que parten de la 2.1.1 se omiten.
+const SW_211 = path.join(__dirname, 'fixtures', 'sw-2.1.1.js');
+const desde211 = { skip: !fs.existsSync(SW_211) && 'sin el service worker de la 2.1.1' };
+
 let server, browser, context, url;
-let failWith; // (rutaRelativa) => código HTTP de error, o undefined para servir normal
+// (rutaRelativa) => código HTTP de error, 'corte' (a media descarga), 'red' (sin respuesta),
+// 'cuelgue' (no contesta nunca) o undefined para servir normal
+let failWith;
+let release; // '' o '-B': la misma app con otros nombres en assets/, como una versión nueva en Pages
+let swSource; // () => código de sw.js
 
 beforeEach(async () => {
   failWith = () => undefined;
+  release = '';
+  swSource = () => fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
   server = http.createServer((req, res) => {
     const { pathname } = new URL(req.url, 'http://localhost');
     const rel = pathname.replace(/^\/faro\//, '') || 'index.html';
-    const file = path.join(ROOT, rel);
+    // Como en Pages, solo existen los archivos de la versión publicada.
+    const inRelease = !rel.startsWith('assets/') || /-B\.\w+$/.test(rel) === (release === '-B');
+    const file = path.join(ROOT, inRelease ? rel.replace(/-B(\.\w+)$/, '$1') : 'no-existe');
     const error = failWith(rel);
-    if (error || !pathname.startsWith('/faro/') || !fs.existsSync(file)) {
-      res.writeHead(error || 404, { 'Content-Type': 'text/html' });
+    if (error === 'cuelgue') return;
+    if (error === 'red') return req.socket.destroy();
+    if (typeof error === 'number' || !pathname.startsWith('/faro/') || !fs.existsSync(file)) {
+      res.writeHead(typeof error === 'number' ? error : 404, { 'Content-Type': 'text/html' });
       return res.end('<h1>Error del servidor</h1>');
     }
     res.writeHead(200, {
       'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream',
       'Cache-Control': 'max-age=0, must-revalidate',
       Vary: 'Accept-Encoding',
+      ...(error === 'corte' && { 'Transfer-Encoding': 'chunked' }),
     });
-    res.end(fs.readFileSync(file));
+    let body = fs.readFileSync(file);
+    if (rel === 'index.html') body = body.toString().replace(/(assets\/[\w-]+)(\.(?:js|css))/g, `$1${release}$2`);
+    if (rel === 'sw.js') body = swSource();
+    if (error === 'corte') return res.write(body.slice(0, body.length / 2), () => req.socket.destroy());
+    res.end(body);
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   url = `http://127.0.0.1:${server.address().port}/faro/`;
@@ -82,7 +101,38 @@ async function assertAppOpens() {
   assert.ok(opened, 'la app no se abrió');
   const styled = await page.locator('.topbar').evaluate((el) => getComputedStyle(el).position);
   assert.equal(styled, 'sticky', 'la app se abrió sin su hoja de estilos');
+  return page;
 }
+
+const releaseOf = (page) => page.evaluate(() =>
+  (/-B\.js$/.test(document.querySelector('script[src]').src) ? '-B' : ''));
+
+/** Deja la app instalada y controlada por el service worker, sin pestañas abiertas. */
+async function installed() {
+  const page = await firstVisit();
+  await page.reload();
+  await page.locator('.topbar').waitFor();
+  await page.waitForFunction(() => navigator.serviceWorker.controller);
+  await page.close();
+}
+
+/** Página del mismo sitio que no registra el service worker por su cuenta. */
+async function blankPage() {
+  const page = await context.newPage();
+  await page.goto(url + 'manifest.webmanifest');
+  return page;
+}
+
+/** Registra sw.js y espera a que esa copia quede activa. */
+const activate = (page) => page.evaluate(async () => {
+  const reg = await navigator.serviceWorker.register('/faro/sw.js');
+  await reg.update();
+  const sw = reg.installing || reg.waiting || reg.active;
+  while (!['activated', 'redundant'].includes(sw.state)) {
+    await new Promise((r) => sw.addEventListener('statechange', r, { once: true }));
+  }
+  return sw.state;
+});
 
 test('abre sin conexión tras una única visita', async () => {
   const page = await firstVisit();
@@ -103,17 +153,169 @@ test('un error del servidor no reemplaza la copia sin conexión', async () => {
 });
 
 test('el service worker se instala aunque falle la descarga previa', async () => {
-  // Una página del mismo sitio que no registra el service worker por su cuenta.
-  const page = await context.newPage();
-  await page.goto(url + 'manifest.webmanifest');
+  const page = await blankPage();
   failWith = (rel) => (rel === 'sw.js' ? undefined : 503);
-  const state = await page.evaluate(async () => {
-    const reg = await navigator.serviceWorker.register('/faro/sw.js');
-    const sw = reg.installing || reg.waiting || reg.active;
-    while (!['activated', 'redundant'].includes(sw.state)) {
-      await new Promise((r) => sw.addEventListener('statechange', r, { once: true }));
-    }
-    return sw.state;
-  });
+  const state = await activate(page);
   assert.equal(state, 'activated');
+});
+
+test('al activarse solo borra cachés antiguas de Faro', async () => {
+  const page = await blankPage();
+  await page.evaluate(async () => {
+    for (const name of ['otra-app-v1', 'faro-viajes-v1', 'faro-shell-v0', 'faro-assets-v0']) {
+      await (await caches.open(name)).put('/dato', new Response(name));
+    }
+  });
+  await activate(page);
+  const names = await page.evaluate(async () => (await caches.keys()).sort());
+  assert.deepEqual(names, ['faro-assets-v1', 'faro-shell-v1', 'faro-viajes-v1', 'otra-app-v1']);
+  assert.equal(await page.evaluate(async () => (await caches.match('/dato', { cacheName: 'otra-app-v1' })).text()), 'otra-app-v1');
+});
+
+for (const failure of [404, 503, 'red', 'corte']) {
+  for (const type of ['js', 'css']) {
+    test(`una versión nueva cuyo ${type} falla (${failure}) no sustituye a la última completa`, async () => {
+      await installed();
+      release = '-B';
+      failWith = (rel) => (rel.endsWith(`-B.${type}`) ? failure : undefined);
+      let page = await assertAppOpens();
+      assert.equal(await releaseOf(page), '', 'mostró la versión incompleta');
+      await page.close();
+
+      // Reintento: cuando la descarga se completa, entra la nueva y queda para usarla sin conexión.
+      failWith = () => undefined;
+      page = await assertAppOpens();
+      assert.equal(await releaseOf(page), '-B', 'no adoptó la versión nueva');
+      await page.close();
+      goOffline();
+      assert.equal(await releaseOf(await assertAppOpens()), '-B');
+    });
+  }
+}
+
+test('si se corta la conexión entre la página y sus archivos, sin conexión abre la versión anterior', async () => {
+  await installed();
+  release = '-B';
+  failWith = (rel) => (rel.startsWith('assets/') ? 'red' : undefined);
+  const page = await context.newPage();
+  await page.goto(url);
+  await page.close();
+  goOffline();
+  assert.equal(await releaseOf(await assertAppOpens()), '');
+});
+
+for (const failure of [404, 500, 503, 'red', 'corte']) {
+  test(`si la página falla (${failure}) abre la última versión completa`, async () => {
+    await installed();
+    failWith = (rel) => (rel === 'index.html' ? failure : undefined);
+    await assertAppOpens();
+  });
+}
+
+for (const slow of ['index.html', 'assets/']) {
+  test(`si el servidor no contesta (${slow}) abre la última versión completa`, async () => {
+    await installed();
+    release = '-B';
+    failWith = (rel) => (rel.startsWith(slow) ? 'cuelgue' : undefined);
+    const page = await context.newPage();
+    await page.goto(url, { timeout: 8000 });
+    await page.locator('.topbar').waitFor();
+    assert.equal(await releaseOf(page), '');
+  });
+}
+
+test('sin espacio para guardar la versión nueva, funciona en línea y conserva la anterior sin conexión', async () => {
+  await installed();
+  let page = await blankPage();
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Storage.overrideQuotaForOrigin', { origin: new URL(url).origin, quotaSize: 1000 });
+  const error = await page.evaluate(async () =>
+    (await caches.open('prueba')).put('/x', new Response('x'.repeat(5000))).then(() => 'guardó', (e) => e.name));
+  assert.equal(error, 'QuotaExceededError', 'la cuota no se aplicó');
+  release = '-B';
+  const online = await assertAppOpens();
+  assert.equal(await releaseOf(online), '-B');
+  await online.close();
+  goOffline();
+  assert.equal(await releaseOf(await assertAppOpens()), '');
+});
+
+test('con el almacenamiento de cachés bloqueado, la app abre en línea', async () => {
+  const real = swSource();
+  swSource = () => `const no = () => Promise.reject(new DOMException('bloqueado', 'SecurityError'));
+    Object.defineProperty(self, 'caches', { value: { open: no, match: no, keys: no, delete: no } });\n${real}`;
+  await installed();
+  await assertAppOpens();
+});
+
+test('dos pestañas durante una actualización: ambas siguen usables y quedan en la versión nueva', async () => {
+  await installed();
+  const one = await assertAppOpens();
+  release = '-B';
+  const [two, three] = await Promise.all([assertAppOpens(), assertAppOpens()]);
+  assert.deepEqual([await releaseOf(two), await releaseOf(three)], ['-B', '-B']);
+  await one.getByRole('button', { name: 'Plan', exact: true }).click();
+  await one.waitForFunction(() => location.hash === '#plan');
+  assert.equal(await releaseOf(one), '', 'la pestaña abierta se recargó sola');
+  goOffline();
+  await Promise.all([one, two].map(async (p) => {
+    await p.reload();
+    await p.locator('.topbar').waitFor();
+    assert.equal(await releaseOf(p), '-B');
+  }));
+});
+
+test('si se revierte la publicación, vuelve a la versión anterior también sin conexión', async () => {
+  await installed();
+  release = '-B';
+  await (await assertAppOpens()).close();
+  release = '';
+  const page = await assertAppOpens();
+  assert.equal(await releaseOf(page), '');
+  await page.close();
+  goOffline();
+  assert.equal(await releaseOf(await assertAppOpens()), '');
+});
+
+test('abrir otro archivo de Faro en una pestaña no reemplaza la copia sin conexión', async () => {
+  await installed();
+  await (await blankPage()).close();
+  goOffline();
+  await assertAppOpens();
+});
+
+test('al actualizar desde la 2.1.1 conserva movimientos y tema, y repara una copia incompleta', desde211, async () => {
+  const candidate = swSource();
+  swSource = () => fs.readFileSync(SW_211, 'utf8');
+  await installed();
+  let page = await assertAppOpens();
+  await page.getByRole('button', { name: 'Ver con datos de ejemplo' }).click();
+  await page.getByText('Próximos cargos').waitFor();
+  await page.getByRole('button', { name: 'Cambiar a tema oscuro' }).first().click();
+  const stored = () => page.evaluate(async () => {
+    const db = await new Promise((r) => { const q = indexedDB.open('faroDB'); q.onsuccess = () => r(q.result); });
+    const read = (name) => new Promise((r) => { const q = db.transaction(name).objectStore(name).getAll(); q.onsuccess = () => r(q.result); });
+    const out = [await read('transactions'), await read('accounts'), await read('recurrents'), localStorage.getItem('faro-theme')];
+    db.close();
+    return JSON.stringify(out);
+  });
+  const before = await stored();
+  assert.ok(JSON.parse(before)[0].length > 50 && before.endsWith('"dark"]'));
+
+  // La 2.1.1 guarda la página de la versión nueva aunque sus archivos no lleguen.
+  release = '-B';
+  failWith = (rel) => (rel.startsWith('assets/') ? 503 : undefined);
+  await page.goto(url);
+  assert.ok(await page.evaluate(async () => (await (await caches.match('index.html')).text()).includes('-B.js')));
+
+  failWith = () => undefined;
+  swSource = () => candidate;
+  await page.goto(url + 'manifest.webmanifest');
+  assert.equal(await activate(page), 'activated');
+  await page.close();
+  goOffline();
+  page = await assertAppOpens();
+  assert.equal(await releaseOf(page), '-B');
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'dark');
+  assert.equal(await stored(), before);
 });

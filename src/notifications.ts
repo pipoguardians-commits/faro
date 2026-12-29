@@ -1,5 +1,6 @@
 import type { Insight } from './types';
 import { db } from './db';
+import { isInstalled, isIOS } from './lib/ios';
 
 export function canNotify(): boolean {
   return typeof window !== 'undefined' && 'Notification' in window;
@@ -49,6 +50,8 @@ export async function notifyInsights(insights: Insight[]): Promise<void> {
 /** Registra el service worker (solo producción) e intenta la revisión periódica. */
 export async function setupPWA(): Promise<void> {
   if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
+  // Pide a iOS que no borre los datos si falta espacio. Solo ahí: otros navegadores preguntan a la persona.
+  if (isIOS && isInstalled) navigator.storage?.persist?.().catch(() => undefined);
   try {
     const reg = await navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`);
     // Revisión periódica en segundo plano: Chrome/Edge con la PWA instalada.

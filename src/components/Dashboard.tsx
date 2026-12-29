@@ -16,6 +16,7 @@ import { CategoryBars, MonthlyBars, Progress } from './charts';
 import { SeverityIcon } from './Asesor';
 import { Icon, type IconName } from './icons';
 import { Empty, MonthNav, TYPE_LABELS } from './ui';
+import { InstalarIOS } from './InstalarIOS';
 import { MetasCard } from './Metas';
 
 const MODULES: { id: string; label: string }[] = [
@@ -288,6 +289,7 @@ export function Dashboard({ month, setMonth, goTo, openTx, openDomis }: {
 
   return (
     <div className="panel">
+      <InstalarIOS dismissable />
       {!heroFirst && welcome}
       {!heroFirst && monthNav}
 

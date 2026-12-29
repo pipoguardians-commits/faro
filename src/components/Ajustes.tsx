@@ -1,13 +1,16 @@
 import { useRef, useState } from 'react';
-import { db, exportData, importData, seedDemoData, uid, wipeAllData } from '../db';
+import { db, importData, seedDemoData, uid, wipeAllData } from '../db';
 import type { AccountType } from '../types';
+import { exportBackup } from '../lib/backup';
 import { useData } from '../lib/data';
 import { askConfirm, showToast } from '../lib/feedback';
 import { fmt, parseAmount } from '../lib/money';
 import { defaultFx, defaultRate, KNOWN_CURRENCIES, MAIN_CURRENCIES, rebaseFx } from '../lib/fx';
+import { isInstalled, isIOS } from '../lib/ios';
 import { accountBalance } from '../lib/finance';
 import { permissionState, requestPermission, showNotification } from '../notifications';
 import { Icon } from './icons';
+import { InstalarIOS } from './InstalarIOS';
 import { AmountEcho, FormError, Modal } from './ui';
 
 const ACC_LABELS: Record<AccountType, string> = {
@@ -81,6 +84,8 @@ export function Ajustes() {
   const [accError, setAccError] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
 
+  const iosWithoutNotifs = isIOS && permissionState() === 'unsupported';
+
   const base = settings?.currency ?? 'MXN';
   const fx = settings?.fx ?? {};
 
@@ -115,7 +120,7 @@ export function Ajustes() {
     const ok = await requestPermission();
     if (!ok) {
       showToast(permissionState() === 'denied'
-        ? 'El navegador tiene las notificaciones bloqueadas para esta página; actívalas en los ajustes del sitio.'
+        ? isIOS ? 'Los avisos de Faro están desactivados. Actívalos en Ajustes del dispositivo → Notificaciones → Faro.' : 'El navegador tiene las notificaciones bloqueadas para esta página; actívalas en los ajustes del sitio.'
         : 'No se pudo activar el permiso de notificaciones.');
       return;
     }
@@ -142,16 +147,6 @@ export function Ajustes() {
     setAccName(''); setAccBalance(''); setAccType('corriente'); setAccCurrency(base); setAccError('');
   }
 
-  async function doExport() {
-    const json = await exportData();
-    const blob = new Blob([json], { type: 'application/json' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `faro-copia-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(a.href);
-  }
-
   async function doImport(file: File) {
     try {
       await importData(await file.text());
@@ -176,6 +171,8 @@ export function Ajustes() {
   return (
     <>
       <div className="month-nav"><h1>Ajustes</h1></div>
+
+      <InstalarIOS />
 
       <div className="card">
         <h2>Cuentas</h2>
@@ -238,7 +235,7 @@ export function Ajustes() {
 
       <div className="card">
         <h2>Notificaciones</h2>
-        <div className="btn-row">
+        {!iosWithoutNotifs && <div className="btn-row">
           <button className="btn primary" onClick={toggleNotifs}>
             {settings?.notifEnabled ? 'Desactivar avisos' : 'Activar avisos'}
           </button>
@@ -247,22 +244,28 @@ export function Ajustes() {
               Probar
             </button>
           )}
-        </div>
+        </div>}
         <p className="footnote">
-          Con la app instalada (Chrome/Edge), Faro revisa tus reglas en segundo plano cada pocas horas y te avisa aunque esté cerrada. Sin instalar, los avisos llegan al abrir la app.
+          {!isIOS
+            ? 'Con la app instalada (Chrome/Edge), Faro revisa tus reglas en segundo plano cada pocas horas y te avisa aunque esté cerrada. Sin instalar, los avisos llegan al abrir la app.'
+            : !iosWithoutNotifs
+              ? 'En iPhone y iPad, los avisos llegan al abrir Faro: el sistema no permite revisar tus reglas con la app cerrada.'
+              : isInstalled
+                ? 'Los avisos necesitan iOS o iPadOS 16.4 o posterior.'
+                : 'En iPhone y iPad, los avisos solo funcionan con Faro instalada en la pantalla de inicio.'}
         </p>
       </div>
 
       <div className="card">
         <h2>Tus datos</h2>
         <div className="btn-row">
-          <button className="btn" onClick={doExport}><Icon name="descargar" size={18} />Exportar copia</button>
+          <button className="btn" onClick={exportBackup}><Icon name="descargar" size={18} />Exportar copia</button>
           <button className="btn" onClick={() => fileRef.current?.click()}><Icon name="subir" size={18} />Importar copia</button>
           <button className="btn" onClick={doDemo}>Datos de ejemplo</button>
           <button className="btn danger" onClick={doWipe}>Borrar todo</button>
         </div>
         <input
-          ref={fileRef} type="file" accept="application/json" style={{ display: 'none' }}
+          ref={fileRef} type="file" accept="application/json,.json" style={{ display: 'none' }}
           onChange={(e) => { const f = e.target.files?.[0]; if (f) doImport(f); e.target.value = ''; }}
         />
         <p className="footnote">
@@ -303,7 +306,8 @@ export function Ajustes() {
           </div>
           <label className="field">
             <span>Saldo inicial ({accCurrency})</span>
-            <input inputMode="decimal" value={accBalance} onChange={(e) => setAccBalance(e.target.value)} placeholder="0" />
+            {/* El teclado decimal de iOS no tiene signo menos, y la deuda de una tarjeta se apunta en negativo. */}
+            <input inputMode={isIOS ? 'text' : 'decimal'} value={accBalance} onChange={(e) => setAccBalance(e.target.value)} placeholder="0" />
             <AmountEcho text={accBalance} currency={accCurrency} />
           </label>
           <p className="footnote">Las transferencias a cuentas de tipo «ahorro» cuentan como ahorro en tu plan mensual.</p>

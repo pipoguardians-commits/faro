@@ -154,7 +154,7 @@ function RecurrentForm({ rec, onClose }: { rec?: Recurrent; onClose: () => void 
         {freq === 'mensual' && (
           <label className="field">
             <span>Día del mes</span>
-            <input type="number" min={1} max={31} value={day} onChange={(e) => setDay(Number(e.target.value))} />
+            <input type="number" inputMode="numeric" min={1} max={31} value={day} onChange={(e) => setDay(Number(e.target.value))} />
           </label>
         )}
         {freq === 'semanal' && (
@@ -172,7 +172,7 @@ function RecurrentForm({ rec, onClose }: { rec?: Recurrent; onClose: () => void 
               <select value={month} onChange={(e) => setMonth(Number(e.target.value))} aria-label="Mes">
                 {MONTHS.map((m, i) => <option key={m} value={i + 1}>{m}</option>)}
               </select>
-              <input type="number" min={1} max={31} value={day} onChange={(e) => setDay(Number(e.target.value))} aria-label="Día" />
+              <input type="number" inputMode="numeric" min={1} max={31} value={day} onChange={(e) => setDay(Number(e.target.value))} aria-label="Día" />
             </div>
           </div>
         )}

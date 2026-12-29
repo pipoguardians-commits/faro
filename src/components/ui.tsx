@@ -52,6 +52,31 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
     return () => dialog.removeEventListener('cancel', onCancel);
   }, []);
 
+  // El teclado de iOS y Android tapa la parte baja de la página sin encogerla: la hoja se apoya encima de él.
+  useEffect(() => {
+    const dialog = ref.current!;
+    const view = window.visualViewport;
+    if (!view) return;
+    const fit = (e?: Event) => {
+      const covered = innerHeight - view.offsetTop - view.height;
+      // Menos de 100 px son las barras del navegador; con zoom, la diferencia no es el teclado.
+      const keyboard = view.scale < 1.05 && innerHeight - view.height > 100;
+      dialog.classList.toggle('with-keyboard', keyboard);
+      dialog.style.setProperty('--covered', `${keyboard ? Math.max(0, covered) : 0}px`);
+      dialog.style.setProperty('--visible', keyboard ? `${view.height}px` : '100dvh');
+      if (keyboard && e?.type === 'resize' && dialog.contains(document.activeElement)) {
+        document.activeElement!.scrollIntoView({ block: 'center' });
+      }
+    };
+    fit();
+    view.addEventListener('resize', fit);
+    view.addEventListener('scroll', fit);
+    return () => {
+      view.removeEventListener('resize', fit);
+      view.removeEventListener('scroll', fit);
+    };
+  }, []);
+
   return (
     <dialog
       ref={ref}

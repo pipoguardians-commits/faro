@@ -30,7 +30,8 @@ npm run deploy    # prepara un PR de publicación (ver «Publicar»)
 
 **https://pipoguardians-commits.github.io/faro/** (GitHub Pages, rama `gh-pages`, que solo contiene la compilación). El código fuente está en `develop` y es público; tus datos financieros nunca salen de tu dispositivo, y las copias exportadas (`faro-copia-*.json`) no deben subirse al repositorio.
 
-- **Instalar en el celular**: abre la URL en Chrome (Android) → menú ⋮ → «Instalar app» / «Añadir a pantalla de inicio». En iPhone: Safari → Compartir → «Añadir a pantalla de inicio».
+- **Instalar en el celular**: abre la URL en Chrome (Android) → menú ⋮ → «Instalar app» / «Añadir a pantalla de inicio». En iPhone y iPad: Compartir → «Agregar a Inicio» (en Safari puede estar en el menú «···»).
+- **iPhone y iPad** (`src/lib/ios.ts`): conviene instalarla antes de apuntar nada. En una pestaña, iOS puede borrar los datos tras 7 días sin usar Faro, y la app instalada guarda los suyos aparte (se pasan con Exportar/Importar). Los avisos necesitan la app instalada e iOS 16.4, y llegan al abrirla.
 
 ## Publicar
 

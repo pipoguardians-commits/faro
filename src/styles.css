@@ -409,6 +409,9 @@ p.footnote { margin-top: 12px; }
 /* ---------- Celulares muy angostos: el resumen del mes debe asomar sin desplazarse ---------- */
 @media (max-width: 359.98px) {
   main, .panel { gap: 12px; }
+  .hero { gap: 12px; padding: 12px; }
+  .month-nav { min-height: 44px; }
+  .tile { padding: 12px; }
 }
 
 /* ---------- Tableta y escritorio ---------- */
